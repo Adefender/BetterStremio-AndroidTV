@@ -24,6 +24,9 @@ object Cinemeta {
 
     private val metas = ConcurrentHashMap<String, MetaSummary>()
 
+    /** What [summary] already fetched. */
+    fun cached(type: String, id: String): MetaSummary? = metas["$type/$id"]
+
     suspend fun summary(type: String, id: String): MetaSummary? {
         if (!id.startsWith("tt")) return null
         val key = "$type/$id"

@@ -28,7 +28,12 @@ data class Tile(
     /** The video to resume (series episode id). */
     val videoId: String? = null,
     val preview: MetaItemPreview? = null,
+    /** The title's IMDb id, for artwork, also when the add-on uses other ids. */
+    val imdbId: String? = id.takeIf { it.startsWith("tt") },
 )
+
+/** Add-ons with other ids often still use artwork addresses that hold the IMDb id. */
+private val IMDB_ID = Regex("""\btt\d{7,}\b""")
 
 const val METAHUB = "https://images.metahub.space"
 
@@ -60,6 +65,7 @@ fun MetaItemPreview.toTile(): Tile {
         shape = posterShape.toRowShape(),
         watched = watched,
         preview = this,
+        imdbId = id.takeIf { it.startsWith("tt") } ?: listOf(logo, background, poster).firstNotNullOfOrNull { IMDB_ID.find(it.orEmpty())?.value },
     )
 }
 

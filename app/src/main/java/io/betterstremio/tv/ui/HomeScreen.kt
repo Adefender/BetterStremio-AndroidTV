@@ -1,8 +1,13 @@
 package io.betterstremio.tv.ui
 
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -28,10 +34,15 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
@@ -54,6 +65,7 @@ import io.betterstremio.tv.core.RowView
 import io.betterstremio.tv.core.StremioCore
 import io.betterstremio.tv.core.rememberCoreState
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** Items a row shows, or null while its catalog loads. */
 private data class RowContent(val tiles: List<Tile>?, val failed: Boolean)
@@ -101,7 +113,10 @@ fun HomeScreen() {
     val focused = remember { mutableStateOf<Tile?>(null) }
     val onFocused = remember { { tile: Tile -> focused.value = tile } }
 
-    val firstRowLoaded = rows.firstOrNull()?.let { first ->
+    val spotlight = remember(layout, cwItems) { if (layout.spotlightContinueWatching) cwItems.map { it.toTile() } else emptyList() }
+    val hasSpotlight = spotlight.isNotEmpty()
+
+    val firstRowLoaded = hasSpotlight || rows.firstOrNull()?.let { first ->
         when (first) {
             is HomeRowSpec.ContinueWatching -> cwItems.isNotEmpty()
             is HomeRowSpec.Catalog -> catalogs.getOrNull(first.boardIndex)?.pages?.firstOrNull()?.ready != null
@@ -110,7 +125,7 @@ fun HomeScreen() {
     // Until the first key press, stay on the first card while synced rows arrive and reorder.
     val listState = rememberLazyListState()
     var moved by rememberSaveable { mutableStateOf(false) }
-    val firstRowKey = rows.firstOrNull()?.key
+    val firstRowKey = if (hasSpotlight) SPOTLIGHT_KEY else rows.firstOrNull()?.key
     LaunchedEffect(firstRowKey) {
         if (!moved) {
             focusMemory.reset()
@@ -121,10 +136,27 @@ fun HomeScreen() {
     if (!moved) restoreKey = firstRowKey
     focusMemory.Restore(firstRowLoaded, restoreKey, onMissing = { listState.scrollToItem(0) })
 
+    // Spotlight and Featured rows fill the screen; for other rows the focused title shows on top.
+    val firstIsLarge = hasSpotlight || rows.firstOrNull()?.layout?.view == RowView.FEATURED
+    val position = remember { HomePosition() }
+    if (position.row == null) position.large = firstIsLarge
+    val header by animateFloatAsState(if (position.large) 0f else 1f, tween(260), label = "header")
+    val scope = rememberCoroutineScope()
+    val onRowFocused: (String, Int, Boolean) -> Unit = remember(listState) {
+        { key, index, large ->
+            position.large = large
+            if (position.row != key) {
+                position.row = key
+                if (large) scope.launch { listState.alignTop(key, index) }
+            }
+        }
+    }
+
+    val watch: (Tile) -> Unit = remember(nav) { { tile -> nav.push(Screen.Details(tile.type, tile.id, tile.videoId, openStreams = true)) } }
     val open: (Tile) -> Unit = remember(nav) { { tile -> nav.push(Screen.Details(tile.type, tile.id, tile.videoId)) } }
 
     Box(Modifier.fillMaxSize().onPreviewKeyEvent { moved = true; false }) {
-        Hero(focused)
+        Hero(focused, Modifier.graphicsLayer { alpha = header })
 
         if (board == null) {
             CenteredMessage("Loading…")
@@ -134,15 +166,23 @@ fun HomeScreen() {
 
         val density = LocalDensity.current
         // The focused row's cards line up under the hero, with the row title above them.
-        CompositionLocalProvider(LocalBringIntoViewSpec provides remember { StartAlignedBringIntoView(with(density) { 46.dp.toPx() }) }) {
+        CompositionLocalProvider(LocalBringIntoViewSpec provides remember { RowBringIntoView(position, with(density) { (HEADER_HEIGHT + 46.dp).toPx() }) }) {
             LazyColumn(
                 state = listState,
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(top = 196.dp),
-                contentPadding = PaddingValues(bottom = 260.dp),
+                    // Rows above the focused one end at the header.
+                    .drawWithContent { clipRect(top = HEADER_HEIGHT.toPx() * header) { this@drawWithContent.drawContent() } },
+                contentPadding = PaddingValues(top = if (firstIsLarge) 0.dp else HEADER_HEIGHT, bottom = 320.dp),
             ) {
-                itemsIndexed(rows, key = { _, row -> row.key }) { _, row ->
+                if (hasSpotlight) {
+                    item(key = SPOTLIGHT_KEY) {
+                        Box(Modifier.onFocusChanged { if (it.hasFocus) onRowFocused(SPOTLIGHT_KEY, 0, true) }) {
+                            Spotlight(spotlight, active = position.row == null || position.row == SPOTLIGHT_KEY, focusMemory, onWatch = watch, onDetails = open)
+                        }
+                    }
+                }
+                itemsIndexed(rows, key = { _, row -> row.key }) { index, row ->
                     val content = when (row) {
                         is HomeRowSpec.ContinueWatching -> remember(cwItems) { RowContent(cwItems.map { it.toTile().copy(watched = false) }, false) }
                         is HomeRowSpec.Catalog -> {
@@ -153,16 +193,44 @@ fun HomeScreen() {
                             remember(pages) { pageContent(pages) }
                         }
                     }
-                    HomeRow(row, content, onFocused = onFocused, onOpen = open, focusMemory = focusMemory, isFirstRow = row == rows.firstOrNull())
+                    val large = row.layout.view == RowView.FEATURED
+                    Box(Modifier.onFocusChanged { if (it.hasFocus) onRowFocused(row.key, if (hasSpotlight) index + 1 else index, large) }) {
+                        HomeRow(row, content, onFocused = onFocused, onOpen = open, onWatch = watch, focusMemory = focusMemory, isFirstRow = !hasSpotlight && row == rows.firstOrNull())
+                    }
                 }
             }
         }
     }
 }
 
+private const val SPOTLIGHT_KEY = "spotlight"
+
+/** The part of the screen that shows the focused title, above ordinary rows. */
+private val HEADER_HEIGHT = 196.dp
+
+/** Which row has focus. */
+private class HomePosition {
+    var row by mutableStateOf<String?>(null)
+    var large by mutableStateOf(false)
+}
+
+/** Lines ordinary rows up under the header; large ones are placed by [alignTop] as a whole. */
+@OptIn(ExperimentalFoundationApi::class)
+private class RowBringIntoView(private val position: HomePosition, private val rowOffset: Float) : BringIntoViewSpec {
+    @Suppress("OVERRIDE_DEPRECATION")
+    override val scrollAnimationSpec: AnimationSpec<Float> = tween(durationMillis = 220)
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = if (position.large) 0f else offset - rowOffset
+}
+
+private suspend fun LazyListState.alignTop(key: String, index: Int) {
+    val item = layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }
+    // A row just above or below the screen has focus before it counts as visible.
+    if (item == null) animateScrollToItem(index) else animateScrollBy(item.offset.toFloat(), tween(260))
+}
+
 /** The focused title's details over its backdrop. */
 @Composable
-private fun Hero(focusedTile: State<Tile?>) {
+private fun Hero(focusedTile: State<Tile?>, modifier: Modifier = Modifier) {
     var hero by remember { mutableStateOf<Tile?>(null) }
     LaunchedEffect(focusedTile.value) {
         val tile = focusedTile.value ?: return@LaunchedEffect
@@ -185,7 +253,7 @@ private fun Hero(focusedTile: State<Tile?>) {
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(modifier.fillMaxSize()) {
         Backdrop(
             hero?.background,
             Modifier
@@ -210,6 +278,7 @@ private fun HomeRow(
     content: RowContent,
     onFocused: (Tile) -> Unit,
     onOpen: (Tile) -> Unit,
+    onWatch: (Tile) -> Unit,
     focusMemory: FocusMemory,
     isFirstRow: Boolean,
 ) {
@@ -217,7 +286,11 @@ private fun HomeRow(
     if (content.failed) return
     val tiles = content.tiles
     if (tiles != null && tiles.isEmpty()) return
-    val shape = if (layout.view == RowView.FEATURED) RowShape.LANDSCAPE else layout.shape
+    if (layout.view == RowView.FEATURED && tiles != null) {
+        FeaturedRow(row.title, row.key, tiles, isFirstRow, focusMemory, onOpen, onWatch)
+        return
+    }
+    val shape = layout.shape
     val width: Dp = cardWidth(layout.size, if (shape == RowShape.AUTO) (tiles?.firstOrNull()?.shape ?: RowShape.POSTER) else shape)
 
     Column(Modifier.padding(bottom = 18.dp)) {

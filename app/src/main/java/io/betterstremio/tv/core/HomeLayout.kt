@@ -148,8 +148,7 @@ object HomeRows {
                             title = config?.title ?: continueWatchingTitle,
                             layout = layout.layoutFor(HomeLayoutState.CONTINUE_WATCHING_KEY),
                         ),
-                        // On the web a hidden row can still show in Spotlight, which the TV doesn't have.
-                        hidden = config?.hidden == true && !layout.spotlightContinueWatching,
+                        hidden = config?.hidden == true,
                         position = 0,
                     ),
                 )
@@ -158,11 +157,6 @@ object HomeRows {
 
         val defaultOrder = placeBuiltins(catalogRows.map { it.key }, builtinRows.map { it.key }, layout.order)
         val order = (if (synced) defaultOrder else applySavedOrder(defaultOrder, layout.order))
-            .let { keys ->
-                // Standing in for Spotlight, it goes where Spotlight is: on top.
-                val key = HomeLayoutState.CONTINUE_WATCHING_KEY
-                if (layout.spotlightContinueWatching && layout.builtins["continue-watching"]?.hidden == true && key in keys) listOf(key) + (keys - key) else keys
-            }
         val byKey = (catalogRows + builtinRows).associateBy { it.key }
         return order.mapNotNull { byKey[it] }.filter { !it.hidden }.mapNotNull { it.spec }
     }

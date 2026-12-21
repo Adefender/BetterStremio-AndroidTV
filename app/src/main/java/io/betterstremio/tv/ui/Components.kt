@@ -222,6 +222,18 @@ fun HeroInfo(tile: Tile?, modifier: Modifier = Modifier, showDescription: Boolea
 }
 
 @Composable
+fun ImdbBadge() {
+    Text(
+        "IMDb",
+        style = Type.small.copy(color = Color.Black, fontSize = androidx.compose.ui.unit.TextUnit(8f, androidx.compose.ui.unit.TextUnitType.Sp)),
+        modifier = Modifier
+            .clip(RoundedCornerShape(2.dp))
+            .background(Color(0xFFF5C518))
+            .padding(horizontal = 3.dp, vertical = 1.dp),
+    )
+}
+
+@Composable
 fun MetaLine(tile: Tile) {
     val parts = buildList {
         tile.runtime?.let { add(it) }
@@ -237,14 +249,7 @@ fun MetaLine(tile: Tile) {
             if (parts.isNotEmpty()) Text("  •  ", style = Type.meta)
             Text(rating, style = Type.meta)
             Spacer(Modifier.width(6.dp))
-            Text(
-                "IMDb",
-                style = Type.small.copy(color = Color.Black, fontSize = androidx.compose.ui.unit.TextUnit(8f, androidx.compose.ui.unit.TextUnitType.Sp)),
-                modifier = Modifier
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(Color(0xFFF5C518))
-                    .padding(horizontal = 3.dp, vertical = 1.dp),
-            )
+            ImdbBadge()
         }
     }
 }
