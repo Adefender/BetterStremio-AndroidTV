@@ -109,6 +109,31 @@ webServer.listen(WEB_PORT, '127.0.0.1', () => {
     console.log('[main] web UI on http://127.0.0.1:' + WEB_PORT);
 });
 
+// The official "android" server.js build expects a native `android_bridge` binding that
+// the official app links into Node. It is only used to run ffmpeg/ffprobe natively for
+// HLS transcoding. We play files directly with ExoPlayer, so provide a stub that makes
+// those requests fail fast instead of hanging.
+const realLinkedBinding = process._linkedBinding;
+const bridgeListeners = {};
+const androidBridgeStub = {
+    dispatch(event, data) {
+        let payload = {};
+        try { payload = JSON.parse(data); } catch (e) { /* ignore */ }
+        if (event === 'ffmpeg' || event === 'ffprobe') {
+            const reply = bridgeListeners[event + ':result'];
+            const result = { id: payload.id, error: 'ffmpeg is not available in BetterStremio for Android TV' };
+            if (reply) setImmediate(() => reply(JSON.stringify(result)));
+        }
+    },
+    setListener(event, cb) {
+        bridgeListeners[event] = cb;
+    },
+};
+process._linkedBinding = function (name) {
+    if (name === 'android_bridge') return androidBridgeStub;
+    return realLinkedBinding.apply(this, arguments);
+};
+
 console.log('[main] node', process.version, process.platform, process.arch, 'APP_PATH=' + process.env.APP_PATH);
 try {
     require('./server.js');

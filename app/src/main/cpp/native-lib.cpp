@@ -27,6 +27,8 @@ void *forwardPipe(void *arg) {
     while ((size = read(fd, buffer, sizeof(buffer) - 1)) > 0) {
         if (buffer[size - 1] == '\n') size--;
         buffer[size] = 0;
+        // stdout/stderr are process-wide, so GPU-driver chatter lands here too; drop it.
+        if (strncmp(buffer, "s_gl", 4) == 0) continue;
         __android_log_write(prio, TAG, buffer);
     }
     return nullptr;
