@@ -169,6 +169,9 @@ object Actions {
     fun playerNextVideo() = player(ActionPlayer.Args.NextVideo(Empty()))
     fun playerStreamState(state: Player.StreamState) = player(ActionPlayer.Args.StreamStateChanged(state))
 
+    fun updateSettings(settings: com.stremio.core.types.profile.Profile.Settings) =
+        StremioCore.dispatch(Action(type = Action.Type.Ctx(ActionCtx(args = ActionCtx.Args.UpdateSettings(settings)))))
+
     // Streaming server
 
     fun reloadStreamingServer() = StremioCore.dispatch(

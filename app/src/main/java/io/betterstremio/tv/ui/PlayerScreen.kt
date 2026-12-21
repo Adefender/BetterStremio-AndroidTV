@@ -71,10 +71,22 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
-import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.common.Format
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.ExtractorsFactory
+import androidx.media3.extractor.text.DefaultSubtitleParserFactory
+import androidx.media3.extractor.text.SubtitleParser
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import io.github.peerless2012.ass.media.AssHandler
+import io.github.peerless2012.ass.media.AssHandlerConfig
+import io.github.peerless2012.ass.media.kt.withAssMkvSupport
+import io.github.peerless2012.ass.media.kt.withAssSupport
+import io.github.peerless2012.ass.media.parser.AssSubtitleParserFactory
+import io.github.peerless2012.ass.media.type.AssRenderType
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Surface
@@ -92,9 +104,9 @@ import com.stremio.core.models.Player as CorePlayer
 private const val SERVER = "http://127.0.0.1:11470"
 private const val SEEK_STEP_MS = 10_000L
 
-private enum class Panel { NONE, SUBTITLES, AUDIO, SPEED }
+private enum class Panel { NONE, SUBTITLES, STYLE, AUDIO, SPEED }
 
-private data class TrackChoice(val label: String, val detail: String?, val selected: Boolean, val apply: () -> Unit)
+private data class TrackChoice(val label: String, val detail: String?, val selected: Boolean, val keepOpen: Boolean = false, val apply: () -> Unit)
 
 @Composable
 fun PlayerScreen(screen: Screen.Play) {
@@ -105,15 +117,36 @@ fun PlayerScreen(screen: Screen.Play) {
 
     LaunchedEffect(screen) { Actions.loadPlayer(screen.stream, screen.streamRequest, screen.metaRequest, screen.subtitlesPath) }
 
+    var style by remember { mutableStateOf(SubtitleStyle.load(context)) }
+    val delay = remember { SubtitleDelay() }
+    var delayMs by remember { mutableLongStateOf(0L) }
+    // Styled subtitles (signs, on-screen text, karaoke) are drawn by libass over the video.
+    val ass = remember { AssHandler(AssRenderType.OVERLAY_OPEN_GL, AssHandlerConfig(cacheSize = 48, maxRenderPixels = 1920 * 1080)) }
     val exo = remember {
+        // Read again on every prepare, so switching ASS styling only needs a new prepare.
+        val assParsers = AssSubtitleParserFactory(ass)
+        val plainParsers = DefaultSubtitleParserFactory()
+        val parsers = object : SubtitleParser.Factory {
+            private val current get() = if (style.keepAssStyle) assParsers else plainParsers
+            override fun supportsFormat(format: Format) = current.supportsFormat(format)
+            override fun getCueReplacementBehavior(format: Format) = current.getCueReplacementBehavior(format)
+            override fun create(format: Format) = current.create(format)
+        }
+        val plainExtractors = DefaultExtractorsFactory()
+        val assExtractors = DefaultExtractorsFactory().withAssMkvSupport(assParsers, ass)
+        val extractors = ExtractorsFactory { (if (style.keepAssStyle) assExtractors else plainExtractors).createExtractors() }
+        val mediaSources = DefaultMediaSourceFactory(DefaultDataSource.Factory(context), extractors).setSubtitleParserFactory(parsers)
         ExoPlayer.Builder(context)
-            .setRenderersFactory(DefaultRenderersFactory(context).setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON))
+            .setMediaSourceFactory(mediaSources)
+            .setRenderersFactory(DelayedSubtitleRenderers(context, ass, delay))
             .setSeekBackIncrementMs(SEEK_STEP_MS)
             .setSeekForwardIncrementMs(SEEK_STEP_MS)
             .build()
+            .also { ass.init(it) }
     }
     var playing by remember { mutableStateOf(false) }
     var buffering by remember { mutableStateOf(true) }
+    var started by remember { mutableStateOf(false) }
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -135,6 +168,7 @@ fun PlayerScreen(screen: Screen.Play) {
             }
 
             override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_READY) started = true
                 buffering = state == Player.STATE_BUFFERING || state == Player.STATE_IDLE
                 if (state == Player.STATE_READY) duration = exo.duration.coerceAtLeast(0)
                 if (state == Player.STATE_ENDED) ended = true
@@ -164,6 +198,7 @@ fun PlayerScreen(screen: Screen.Play) {
             exo.removeListener(listener)
             if (duration > 0) Actions.playerTime(exo.currentPosition, duration)
             exo.release()
+            ass.release()
             view.keepScreenOn = false
             Actions.unload(Field.PLAYER)
         }
@@ -218,6 +253,9 @@ fun PlayerScreen(screen: Screen.Play) {
         }
     }
 
+    // Set once the viewer picks subtitles, or the automatic choice is made.
+    var subtitlesChosen by remember { mutableStateOf(false) }
+
     // Seeking brings up the controls on the seek bar, anything else on Play.
     var seekFocused by remember { mutableStateOf(false) }
 
@@ -234,14 +272,43 @@ fun PlayerScreen(screen: Screen.Play) {
         touch()
     }
 
+    val styledTrack = style.keepAssStyle && tracks.groups.any { it.type == C.TRACK_TYPE_TEXT && it.isSelected && it.getTrackFormat(0).isAss }
+    val hasAssTrack = tracks.groups.any { it.type == C.TRACK_TYPE_TEXT && it.isSelected && it.getTrackFormat(0).isAss }
+    val preferredSubtitles = remember { runCatching { StremioCore.ctx().profile.settings.subtitlesLanguage }.getOrNull() }
+    LaunchedEffect(tracks, style.size, style.keepAssStyle) { ass.render?.setFontScale(style.size / 100f) }
+
+    /** Remembers the tracks, delay and speed for this show, as the core does for the other apps. */
+    var savedState by remember { mutableStateOf<CorePlayer.StreamState?>(null) }
+    fun saveChoice(
+        subtitle: CorePlayer.SubtitleTrack? = savedState?.subtitleTrack,
+        audio: CorePlayer.AudioTrack? = savedState?.audioTrack,
+    ) {
+        val next = (savedState ?: core?.streamState ?: CorePlayer.StreamState()).copy(
+            subtitleTrack = subtitle, audioTrack = audio, subtitleDelay = delayMs, playbackSpeed = speed,
+        )
+        savedState = next
+        Actions.playerStreamState(next)
+    }
+
+    fun changeDelay(value: Long) {
+        delayMs = value
+        delay.us = value * 1000
+        saveChoice()
+    }
+
     fun setExternalSubtitle(url: String?, lang: String?) {
         val current = exo.currentPosition
         val item = MediaItem.Builder().setUri(mediaUrl ?: return).apply {
             if (url != null) {
                 setSubtitleConfigurations(
                     listOf(
-                        MediaItem.SubtitleConfiguration.Builder(Uri.parse("$SERVER/subtitles.vtt?from=${URLEncoder.encode(url, "UTF-8")}"))
-                            .setMimeType(MimeTypes.TEXT_VTT)
+                        // ASS files keep their styling; the server converts everything else to VTT.
+                        (if (Uri.parse(url).path.orEmpty().lowercase().let { it.endsWith(".ass") || it.endsWith(".ssa") }) {
+                            MediaItem.SubtitleConfiguration.Builder(Uri.parse(url)).setMimeType(MimeTypes.TEXT_SSA)
+                        } else {
+                            MediaItem.SubtitleConfiguration.Builder(Uri.parse("$SERVER/subtitles.vtt?from=${URLEncoder.encode(url, "UTF-8")}")).setMimeType(MimeTypes.TEXT_VTT)
+                        })
+                            .setId(EXTERNAL_ID)
                             .setLanguage(lang)
                             .setSelectionFlags(C.SELECTION_FLAG_DEFAULT or C.SELECTION_FLAG_FORCED)
                             .build(),
@@ -258,8 +325,64 @@ fun PlayerScreen(screen: Screen.Play) {
             .build()
     }
 
+    /** Prepares again at the same position, to read the subtitles the other way. */
+    fun reloadSubtitles() {
+        exo.setMediaItem(exo.currentMediaItem ?: return, exo.currentPosition)
+        exo.prepare()
+    }
+
+    // An add-on's subtitle joins the file's own tracks once prepared again: select it then.
+    LaunchedEffect(tracks, externalSubtitle) {
+        if (externalSubtitle == null) return@LaunchedEffect
+        val group = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_TEXT && it.getTrackFormat(0).id.orEmpty().endsWith(EXTERNAL_ID) }
+        if (group != null && !group.isSelected) exo.select(group, 0)
+    }
+
+    // The tracks chosen for this show before, else full dialogue in the preferred language:
+    // the file's own, or an add-on's when it has none.
+    val restored = core?.streamState
+    LaunchedEffect(tracks, core?.subtitles, restored) {
+        if (subtitlesChosen || tracks.isEmpty) return@LaunchedEffect
+        if (savedState == null && restored != null) {
+            savedState = restored
+            restored.subtitleDelay?.let { delayMs = it; delay.us = it * 1000 }
+            restored.playbackSpeed?.takeIf { it > 0f }?.let { speed = it; exo.setPlaybackSpeed(it) }
+            restored.audioTrack?.let { audio ->
+                val groups = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+                (groups.firstOrNull { it.getTrackFormat(0).id == audio.id && sameLanguage(it.getTrackFormat(0).language, audio.language) }
+                    ?: groups.firstOrNull { sameLanguage(it.getTrackFormat(0).language, audio.language) })?.let { exo.select(it, 0) }
+            }
+        }
+        val texts = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT && it.isTrackSupported(0) }
+        val external = core?.subtitles.orEmpty().flatMap { it.ready?.subtitles.orEmpty() }
+        val stillLoading = core?.subtitles.orEmpty().any { it.loading != null }
+        val saved = restored?.subtitleTrack
+        if (saved != null && !saved.embedded) {
+            val match = external.firstOrNull { it.id == saved.id } ?: external.firstOrNull { !stillLoading && sameLanguage(it.lang, saved.language) }
+            if (match != null) {
+                subtitlesChosen = true
+                setExternalSubtitle(match.url, match.lang)
+                return@LaunchedEffect
+            }
+            if (stillLoading) return@LaunchedEffect
+        }
+        val language = saved?.language ?: preferredSubtitles?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+        val group = texts.firstOrNull { saved?.embedded == true && it.getTrackFormat(0).id == saved.id && sameLanguage(it.getTrackFormat(0).language, language) }
+            ?: texts.filter { sameLanguage(it.getTrackFormat(0).language, language) }.minByOrNull { dialogueRank(it.getTrackFormat(0)) }
+        if (group != null) {
+            subtitlesChosen = true
+            exo.select(group, 0)
+        } else {
+            external.firstOrNull { sameLanguage(it.lang, language) }?.let {
+                subtitlesChosen = true
+                setExternalSubtitle(it.url, it.lang)
+            }
+        }
+    }
+
     fun goBack() {
         when {
+            panel == Panel.STYLE -> panel = Panel.SUBTITLES
             panel != Panel.NONE -> {
                 panel = Panel.NONE
                 lastInteraction = System.currentTimeMillis()
@@ -327,13 +450,14 @@ fun PlayerScreen(screen: Screen.Play) {
                     player = exo
                     setShutterBackgroundColor(android.graphics.Color.BLACK)
                     setKeepContentOnPlayerReset(true)
-                    subtitleView?.applyProfileStyle()
+                    subtitleView?.withAssSupport(ass)
                 }
             },
             update = {
                 it.resizeMode = resizeMode
-                // Subtitles move up while the controls are on screen.
-                it.subtitleView?.setBottomPaddingFraction(if (controlsVisible || panel != Panel.NONE) 0.3f else 0.08f)
+                it.subtitleView?.apply(style, controlsVisible = controlsVisible || (panel != Panel.NONE && panel != Panel.STYLE))
+                // The preview takes their place while the style panel is open.
+                it.subtitleView?.visibility = if (panel == Panel.STYLE && !styledTrack) android.view.View.INVISIBLE else android.view.View.VISIBLE
             },
             modifier = Modifier.fillMaxSize(),
         )
@@ -342,10 +466,11 @@ fun PlayerScreen(screen: Screen.Play) {
         if (message != null) {
             CenteredMessage("Can't play this stream.\n$message")
         } else if (buffering) {
-            CenteredMessage(if (converted == null && screen.stream.url == null) "Preparing stream…" else "Loading…")
+            // The backdrop only before the first frame; later pauses keep the picture.
+            LoadingLogo(screen.logo, screen.name, screen.background.takeIf { !started })
         }
 
-        AnimatedVisibility(controlsVisible || panel != Panel.NONE, enter = fadeIn(), exit = fadeOut()) {
+        AnimatedVisibility((controlsVisible || panel != Panel.NONE) && panel != Panel.STYLE, enter = fadeIn(), exit = fadeOut()) {
             Box(Modifier.fillMaxSize()) {
                 Box(
                     Modifier
@@ -398,37 +523,66 @@ fun PlayerScreen(screen: Screen.Play) {
             }
         }
 
-        if (panel != Panel.NONE) {
+        if (panel == Panel.STYLE) {
+            if (!styledTrack) SubtitlePreview(style, Modifier.fillMaxHeight().fillMaxWidth(0.64f))
+            SubtitleStylePanel(
+                style,
+                onStyle = { next ->
+                    val reload = next.keepAssStyle != style.keepAssStyle
+                    style = next
+                    next.save(context)
+                    if (reload) reloadSubtitles()
+                },
+                delayMs = delayMs,
+                onDelay = { changeDelay(it) },
+                styledTrack = styledTrack || (!style.keepAssStyle && hasAssTrack),
+            )
+        } else if (panel != Panel.NONE) {
             val choices: List<TrackChoice> = when (panel) {
                 Panel.SUBTITLES -> buildList {
+                    add(TrackChoice("Style and delay…", "Size, position, colours, timing", false, keepOpen = true) { panel = Panel.STYLE })
                     add(TrackChoice("Off", null, externalSubtitle == null && !hasSelected(tracks, C.TRACK_TYPE_TEXT)) {
+                        subtitlesChosen = true
                         if (externalSubtitle != null) setExternalSubtitle(null, null)
                         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+                        saveChoice(subtitle = null)
                     })
-                    addAll(embeddedChoices(exo, tracks, C.TRACK_TYPE_TEXT).filter { externalSubtitle == null || !it.selected })
-                    core?.subtitles.orEmpty().forEach { source ->
-                        source.ready?.subtitles.orEmpty().forEach { subtitle ->
-                            add(TrackChoice(languageName(subtitle.lang), source.title, externalSubtitle == subtitle.url) {
+                    // The preferred language first, then the file's own tracks, then the add-ons'.
+                    val embedded = embeddedChoices(exo, tracks, C.TRACK_TYPE_TEXT) { format ->
+                        subtitlesChosen = true
+                        externalSubtitle = null
+                        saveChoice(subtitle = CorePlayer.SubtitleTrack(id = format.id.orEmpty(), embedded = true, language = format.language))
+                    }.filter { !it.second.id.orEmpty().endsWith(EXTERNAL_ID) }
+                    val external = core?.subtitles.orEmpty().flatMap { source ->
+                        source.ready?.subtitles.orEmpty().map { subtitle ->
+                            subtitle.lang to TrackChoice(languageName(subtitle.lang), listOfNotNull(source.title, subtitle.name).joinToString(" · "), externalSubtitle == subtitle.url) {
+                                subtitlesChosen = true
                                 setExternalSubtitle(subtitle.url, subtitle.lang)
-                            })
+                                saveChoice(subtitle = CorePlayer.SubtitleTrack(id = subtitle.id, embedded = false, language = subtitle.lang))
+                            }
                         }
                     }
+                    val all = embedded.map { it.second.language to it.first } + external
+                    addAll(all.sortedBy { if (sameLanguage(it.first, preferredSubtitles)) 0 else 1 }.map { it.second })
                 }
-                Panel.AUDIO -> embeddedChoices(exo, tracks, C.TRACK_TYPE_AUDIO)
+                Panel.AUDIO -> embeddedChoices(exo, tracks, C.TRACK_TYPE_AUDIO) { format ->
+                    saveChoice(audio = CorePlayer.AudioTrack(id = format.id.orEmpty(), language = format.language))
+                }.map { it.first }
                 Panel.SPEED -> listOf(0.75f, 1f, 1.25f, 1.5f, 2f).map { value ->
                     TrackChoice("${value}x", null, value == speed) {
                         speed = value
                         exo.setPlaybackSpeed(value)
+                        saveChoice()
                     }
                 }
-                Panel.NONE -> emptyList()
+                Panel.STYLE, Panel.NONE -> emptyList()
             }
             ChoicePanel(
                 title = when (panel) { Panel.SUBTITLES -> "Subtitles"; Panel.AUDIO -> "Audio"; else -> "Speed" },
                 choices = choices,
                 onChosen = { choice ->
                     choice.apply()
-                    panel = Panel.NONE
+                    if (!choice.keepOpen) panel = Panel.NONE
                     touch()
                 },
             )
@@ -455,37 +609,43 @@ fun PlayerScreen(screen: Screen.Play) {
     }
 }
 
-/** Subtitle size and colours from the account's settings, as in the other Stremio apps. */
-private fun androidx.media3.ui.SubtitleView.applyProfileStyle() {
-    val settings = runCatching { StremioCore.ctx().profile.settings }.getOrNull() ?: return
-    // Stremio stores #RRGGBBAA; Android wants AARRGGBB.
-    fun color(value: String, default: Int): Int {
-        val hex = value.removePrefix("#")
-        return runCatching {
-            when (hex.length) {
-                8 -> (hex.substring(6) + hex.substring(0, 6)).toLong(16).toInt()
-                6 -> ("FF$hex").toLong(16).toInt()
-                else -> default
-            }
-        }.getOrDefault(default)
+private const val EXTERNAL_ID = "betterstremio-external"
+
+private val Format.isAss get() = sampleMimeType == MimeTypes.TEXT_SSA || codecs == MimeTypes.TEXT_SSA
+
+private fun ExoPlayer.select(group: Tracks.Group, index: Int) {
+    trackSelectionParameters = trackSelectionParameters.buildUpon()
+        .setTrackTypeDisabled(group.type, false)
+        .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, index))
+        .build()
+}
+
+/** Compares language codes of any form: "en", "eng", "en-US". */
+private fun sameLanguage(a: String?, b: String?): Boolean {
+    fun iso3(code: String?): String? {
+        val language = code?.lowercase()?.substringBefore('-')?.substringBefore('_')?.takeIf { it.isNotBlank() } ?: return null
+        // The older three-letter codes some files use.
+        val old = mapOf("ger" to "deu", "fre" to "fra", "cze" to "ces", "dut" to "nld", "chi" to "zho", "gre" to "ell", "rum" to "ron", "per" to "fas", "slo" to "slk", "ice" to "isl", "alb" to "sqi", "may" to "msa", "pob" to "por")
+        return old[language] ?: runCatching { java.util.Locale.forLanguageTag(language).isO3Language }.getOrNull()?.takeIf { it.isNotBlank() } ?: language
     }
-    setApplyEmbeddedFontSizes(false)
-    setStyle(
-        androidx.media3.ui.CaptionStyleCompat(
-            color(settings.subtitlesTextColor, android.graphics.Color.WHITE),
-            color(settings.subtitlesBackgroundColor, android.graphics.Color.TRANSPARENT),
-            android.graphics.Color.TRANSPARENT,
-            androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_OUTLINE,
-            color(settings.subtitlesOutlineColor, android.graphics.Color.BLACK),
-            if (settings.subtitlesBold) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT,
-        ),
-    )
-    setFractionalTextSize(androidx.media3.ui.SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * settings.subtitlesSize / 100f)
+    val first = iso3(a) ?: return false
+    return first == iso3(b)
+}
+
+/** Full dialogue first; then SDH and dub titles; signs-only and forced tracks last. */
+private fun dialogueRank(format: Format): Int {
+    val label = format.label.orEmpty().lowercase()
+    return when {
+        format.selectionFlags and C.SELECTION_FLAG_FORCED != 0 || Regex("sign|song|forced|karaoke").containsMatchIn(label) && !label.contains("full") && !label.contains("dialog") -> 3
+        label.contains("dub") -> 2
+        Regex("sdh|\\bcc\\b|hearing").containsMatchIn(label) -> 1
+        else -> 0
+    }
 }
 
 private fun hasSelected(tracks: Tracks, type: Int) = tracks.groups.any { it.type == type && it.isSelected }
 
-private fun embeddedChoices(exo: ExoPlayer, tracks: Tracks, type: Int): List<TrackChoice> = buildList {
+private fun embeddedChoices(exo: ExoPlayer, tracks: Tracks, type: Int, onChosen: (Format) -> Unit): List<Pair<TrackChoice, Format>> = buildList {
     tracks.groups.filter { it.type == type }.forEach { group ->
         for (index in 0 until group.length) {
             if (!group.isTrackSupported(index)) continue
@@ -493,15 +653,13 @@ private fun embeddedChoices(exo: ExoPlayer, tracks: Tracks, type: Int): List<Tra
             val label = format.label?.takeIf { it.isNotBlank() } ?: languageName(format.language)
             val detail = listOfNotNull(
                 format.language?.let { languageName(it) }?.takeIf { it != label },
-                if (type == C.TRACK_TYPE_AUDIO) codecName(format.sampleMimeType) else null,
+                if (type == C.TRACK_TYPE_AUDIO) codecName(format.sampleMimeType) else if (format.isAss) "Styled" else null,
                 format.channelCount.takeIf { it > 0 }?.let { "${it}ch" },
             ).joinToString(" · ").ifEmpty { null }
             add(TrackChoice(label, detail, group.isTrackSelected(index)) {
-                exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
-                    .setTrackTypeDisabled(type, false)
-                    .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, index))
-                    .build()
-            })
+                exo.select(group, index)
+                onChosen(format)
+            } to format)
         }
     }
 }

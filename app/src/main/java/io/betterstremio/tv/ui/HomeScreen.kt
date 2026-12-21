@@ -83,6 +83,11 @@ fun HomeScreen() {
 
     // Home rows chosen for Calendar: remember the titles they list.
     LaunchedEffect(rows, catalogs) {
+        // Nothing is known yet while the board loads; syncing then would clear the saved titles.
+        if (rows.none { it is HomeRowSpec.Catalog }) return@LaunchedEffect
+        rows.filterIsInstance<HomeRowSpec.Catalog>()
+            .filter { it.inCalendar && catalogs.getOrNull(it.boardIndex)?.pages?.firstOrNull()?.content == null }
+            .forEach { Actions.loadBoardRange(it.boardIndex, it.boardIndex) }
         val loaded = rows.filterIsInstance<HomeRowSpec.Catalog>().filter { it.inCalendar }.mapNotNull { row ->
             val pages = catalogs.getOrNull(row.boardIndex)?.pages ?: return@mapNotNull null
             val ids = pages.flatMap { it.ready?.metaItems.orEmpty() }.map { it.id }.filter { it.startsWith("tt") }

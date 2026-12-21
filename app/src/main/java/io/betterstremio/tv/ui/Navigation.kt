@@ -17,7 +17,11 @@ sealed interface Screen {
         val videoId: String? = null,
         /** Set when moving on to the next episode: open its streams and play the matching one. */
         val continueFrom: ContinueFrom? = null,
+        /** Open the streams of [videoId] instead of the episode list. */
+        val openStreams: Boolean = false,
     ) : Screen
+
+    data object SubtitleStyle : Screen
 
     /** The add-on and binge group of the stream that was playing. */
     data class ContinueFrom(val addon: String?, val bingeGroup: String?)
@@ -30,6 +34,10 @@ sealed interface Screen {
         val title: String,
         /** Where to continue from, in ms (from the library), or 0. */
         val startAt: Long = 0,
+        /** Shown while the stream loads. */
+        val name: String = title,
+        val logo: String? = null,
+        val background: String? = null,
     ) : Screen
 }
 

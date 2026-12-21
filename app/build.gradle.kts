@@ -14,8 +14,12 @@ android {
         // nodejs-mobile needs API 21+, androidx.media3 needs 21+; 23 keeps WebView modern.
         minSdk = 23
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        // For a release, change only the name; the code follows from it (0.2.0 -> 200).
+        versionName = (findProperty("appVersion") as String?) ?: "0.2.0"
+        versionCode = versionName!!.split('.').map { it.toInt() }.let { (major, minor, patch) -> major * 10_000 + minor * 100 + patch }
+        // Where the app looks for updates. -PupdateUrl and -PdevHooks=true are for testing.
+        buildConfigField("String", "UPDATE_URL", "\"${findProperty("updateUrl") ?: "https://api.github.com/repos/Adefender/BetterStremio-AndroidTV/releases/latest"}\"")
+        buildConfigField("boolean", "DEV_HOOKS", "${findProperty("devHooks") ?: false}")
 
         ndk {
             // armeabi-v7a matters: many TV boxes run a 32-bit userspace on 64-bit CPUs.
@@ -115,6 +119,9 @@ dependencies {
     implementation("androidx.media3:media3-datasource:$media3")
     // FFmpeg audio decoders (DTS, TrueHD, AC3/E-AC3 when the TV has no hardware decoder).
     implementation("org.jellyfin.media3:media3-ffmpeg-decoder:$media3+1")
+    // libass (MIT wrapper): full ASS/SSA subtitles, as in VLC and mpv.
+    implementation("io.github.peerless2012:ass-media:0.5.1")
+    implementation("io.github.peerless2012:ass-kt:0.5.1")
 }
 
 kotlin {

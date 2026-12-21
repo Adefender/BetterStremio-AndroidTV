@@ -37,6 +37,7 @@ import io.betterstremio.tv.ui.PlayerScreen
 import io.betterstremio.tv.ui.RailScaffold
 import io.betterstremio.tv.ui.Screen
 import io.betterstremio.tv.ui.Tab
+import io.betterstremio.tv.ui.UpdatePrompt
 import kotlin.concurrent.thread
 
 /** The native TV app: Stremio's core with a Compose for TV interface. */
@@ -114,6 +115,19 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        // Development builds only: adb shell am start -n …/.MainActivity --es play <url>
+        if (BuildConfig.DEV_HOOKS) {
+            LaunchedEffect(Unit) {
+                val url = intent.getStringExtra("play") ?: return@LaunchedEffect
+                val stream = com.stremio.core.types.resource.Stream(
+                    source = com.stremio.core.types.resource.Stream.Source.Url(com.stremio.core.types.resource.Stream.Url(url)),
+                    behaviorHints = com.stremio.core.types.resource.StreamBehaviorHints(notWebReady = false),
+                    deepLinks = com.stremio.core.types.resource.StreamDeepLinks("", com.stremio.core.types.resource.StreamDeepLinks.ExternalPlayerLink()),
+                )
+                navigator.push(Screen.Play(stream, null, null, null, "Test"))
+            }
+        }
+
         // Each screen keeps its scroll position and focus while other screens are on top of it.
         val stateHolder = rememberSaveableStateHolder()
         val screen = navigator.current
@@ -121,11 +135,13 @@ class MainActivity : ComponentActivity() {
             is Screen.Main -> "main:${screen.tab}"
             else -> "${navigator.stack.lastIndex}:$screen"
         }
+        if (screen is Screen.Main) UpdatePrompt()
         stateHolder.SaveableStateProvider(key) {
             when (screen) {
                 is Screen.Main -> MainScreen(screen.tab)
                 is Screen.Details -> RailScaffold(null) { DetailsScreen(screen) }
                 is Screen.Play -> PlayerScreen(screen)
+                Screen.SubtitleStyle -> io.betterstremio.tv.ui.SubtitleStyleScreen()
             }
         }
     }

@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,6 +45,7 @@ import io.betterstremio.tv.BuildConfig
 import io.betterstremio.tv.WebUiActivity
 import io.betterstremio.tv.core.Actions
 import io.betterstremio.tv.core.StremioCore
+import io.betterstremio.tv.core.Updater
 import io.betterstremio.tv.core.rememberCoreState
 
 @Composable
@@ -157,6 +159,12 @@ fun SettingsScreen() {
                 }
             }
             item {
+                val nav = navigator()
+                SettingRow("Subtitle style", "Size, position, font, colours, outline and background") {
+                    ChipButton("Change", onClick = { nav.push(Screen.SubtitleStyle) })
+                }
+            }
+            item {
                 SettingRow("Audio language", LANGUAGES.firstOrNull { it.first == settings?.audioLanguage }?.second ?: settings?.audioLanguage ?: "") {
                     ChipButton("Change", onClick = { menu = "audio" })
                 }
@@ -173,7 +181,10 @@ fun SettingsScreen() {
                     ChipButton("Open", onClick = { context.startActivity(Intent(context, WebUiActivity::class.java)) })
                 }
             }
-            item { SettingRow("Version", "BetterStremio for Android TV ${BuildConfig.VERSION_NAME}") {} }
+            item {
+                val update by Updater.state.collectAsState()
+                SettingRow("BetterStremio for Android TV", updateStatus(update)) { UpdateButton(update) }
+            }
         }
     }
 

@@ -14,3 +14,8 @@
 
 -dontwarn kotlin.reflect.**
 -dontwarn org.slf4j.**
+
+# ass-media reads these ExoPlayer fields by reflection, and libass calls back into its Kotlin classes.
+-keep class androidx.media3.extractor.mkv.MatroskaExtractor { *; }
+-keep class androidx.media3.extractor.mkv.MatroskaExtractor$* { *; }
+-keep class io.github.peerless2012.ass.** { *; }

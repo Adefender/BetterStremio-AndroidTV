@@ -2,6 +2,7 @@ package io.betterstremio.tv.ui
 
 import android.content.Context
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,7 +10,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -37,6 +37,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
@@ -51,11 +54,8 @@ import io.betterstremio.tv.core.CalendarResult
 import io.betterstremio.tv.core.Episode
 import io.betterstremio.tv.core.StremioCore
 import java.time.DayOfWeek
-import java.time.Duration
-import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
-import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.time.temporal.TemporalAdjusters
@@ -81,19 +81,18 @@ fun CalendarScreen() {
     var dayOpen by remember { mutableStateOf<LocalDate?>(null) }
     val nav = navigator()
     val openEpisode: (Episode) -> Unit = { nav.push(Screen.Details(it.type, it.showId, it.videoId)) }
+    val watchEpisode: (Episode) -> Unit = { nav.push(Screen.Details(it.type, it.showId, it.videoId, openStreams = true)) }
 
     Column(Modifier.fillMaxSize().padding(start = 40.dp, top = 22.dp, end = 32.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             PageTitle("Calendar")
             Spacer(Modifier.width(12.dp))
-            CAL_TABS.forEach { (id, label) ->
-                ChipButton(label, onClick = {
-                    tab = id
-                    calendarPrefs(context).edit().putString(TAB_KEY, id).apply()
-                }, selected = tab == id)
-            }
-            result?.let { Text("${it.shows} shows", style = Type.meta, modifier = Modifier.padding(start = 8.dp)) }
             if ((result?.failedBatches ?: 0) > 0) Text("Some shows could not be loaded.", style = Type.meta.copy(color = Color(0xFFFFB74D)))
+            Spacer(Modifier.weight(1f))
+            Segmented(CAL_TABS, tab, onSelect = {
+                tab = it
+                calendarPrefs(context).edit().putString(TAB_KEY, it).apply()
+            })
         }
         Spacer(Modifier.height(12.dp))
         val episodes = result?.episodes
@@ -102,8 +101,8 @@ fun CalendarScreen() {
             return@Column
         }
         when (tab) {
-            "week" -> WeekView(episodes, openEpisode)
-            "countdowns" -> CountdownView(episodes, openEpisode)
+            "week" -> WeekView(episodes, watchEpisode, openEpisode)
+            "countdowns" -> CountdownView(episodes, watchEpisode, openEpisode)
             else -> MonthView(episodes, onDay = { dayOpen = it })
         }
     }
@@ -214,136 +213,26 @@ private fun MonthView(episodes: List<Episode>, onDay: (LocalDate) -> Unit) {
     }
 }
 
-private val timeFormat = DateTimeFormatter.ofPattern("HH:mm")
-
+/** A pill of choices with the active one filled, like the tabs on the web. */
 @Composable
-private fun WeekView(episodes: List<Episode>, onOpen: (Episode) -> Unit) {
-    val today = LocalDate.now()
-    var start by rememberSaveable { mutableStateOf(today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).toString()) }
-    val weekStart = LocalDate.parse(start)
-    val byDay = remember(episodes) { episodes.groupBy { it.day } }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        ChipButton("Previous week", onClick = { start = weekStart.minusWeeks(1).toString() }, icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft)
-        ChipButton("This week", onClick = { start = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).toString() })
-        ChipButton("Next week", onClick = { start = weekStart.plusWeeks(1).toString() }, icon = Icons.AutoMirrored.Filled.KeyboardArrowRight)
-        Spacer(Modifier.width(12.dp))
-        Text(
-            "${weekStart.format(DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH))} – ${weekStart.plusDays(6).format(DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH))}",
-            style = Type.rowTitle,
-        )
-    }
-    Spacer(Modifier.height(10.dp))
-    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        (0 until 7).forEach { offset ->
-            val date = weekStart.plusDays(offset.toLong())
-            val list = byDay[date].orEmpty()
-            Column(
-                Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .background(if (date == today) Palette.surfaceHigh else Palette.surface, RoundedCornerShape(10.dp))
-                    .padding(6.dp),
-            ) {
-                Text(
-                    date.format(DateTimeFormatter.ofPattern("EEE d", Locale.ENGLISH)),
-                    style = Type.label.copy(color = if (date == today) Palette.accentSoft else Palette.text),
-                    modifier = Modifier.padding(4.dp),
-                )
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(list, key = { it.key }) { episode ->
-                        WeekCard(episode, onClick = { onOpen(episode) })
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun WeekCard(episode: Episode, onClick: () -> Unit) {
-    val out = episode.released.isBefore(Instant.now())
-    Surface(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
-        colors = ClickableSurfaceDefaults.colors(containerColor = Palette.background.copy(alpha = 0.6f), focusedContainerColor = Color.White, contentColor = Palette.text, focusedContentColor = Color.Black),
+internal fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
+    val selectedFocus = remember { FocusRequester() }
+    Row(
+        modifier
+            .background(Palette.surface, CircleShape)
+            .padding(3.dp)
+            .focusProperties { onEnter = { selectedFocus.requestFocus() } }
+            .focusGroup(),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        Column(Modifier.padding(6.dp)) {
-            PosterImage(episode.background, Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(6.dp)))
-            Spacer(Modifier.height(4.dp))
-            Text(episode.show, style = Type.small.copy(color = Color.Unspecified, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                "${episode.label} · ${if (out) "Aired" else episode.released.atZone(ZoneId.systemDefault()).format(timeFormat)}",
-                style = Type.small.copy(color = Color.Unspecified),
-                maxLines = 1,
+        options.forEach { (id, label) ->
+            PillButton(
+                label,
+                if (id == selected) Palette.accent else Color.Transparent,
+                onClick = { onSelect(id) },
+                modifier = if (id == selected) Modifier.focusRequester(selectedFocus) else Modifier,
+                height = 32.dp,
             )
         }
     }
-}
-
-private enum class Countdown(val label: String) { AIRING("Airing now"), SOON("Coming soon"), ENDED("Season ended") }
-
-private data class ShowCountdown(val first: Episode, val next: Episode?, val last: Episode?, val aired: Int, val group: Countdown?)
-
-@Composable
-private fun CountdownView(episodes: List<Episode>, onOpen: (Episode) -> Unit) {
-    val now = Instant.now()
-    val shows = remember(episodes) {
-        episodes.groupBy { it.showId }.values.map { list ->
-            val next = list.firstOrNull { it.released.isAfter(now) }
-            val released = list.filter { !it.released.isAfter(now) }
-            val last = released.lastOrNull()
-            val season = next?.season ?: last?.season
-            val aired = released.count { it.season == season }
-            val group = when {
-                next != null -> {
-                    val premiere = last == null || next.episode == 1 || (last.season != null && next.season != last.season)
-                    if (premiere) Countdown.SOON else Countdown.AIRING
-                }
-                last != null && Duration.between(last.released, now).toDays() < 60 -> Countdown.ENDED
-                else -> null
-            }
-            ShowCountdown(list.first(), next, last, aired, group)
-        }
-    }
-    var tab by rememberSaveable { mutableStateOf(Countdown.AIRING) }
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Countdown.entries.forEach { group ->
-            ChipButton("${group.label} (${shows.count { it.group == group }})", onClick = { tab = group }, selected = tab == group)
-        }
-    }
-    Spacer(Modifier.height(12.dp))
-    val visible = shows.filter { it.group == tab }.sortedWith(
-        if (tab == Countdown.ENDED) compareByDescending { it.last?.released } else compareBy { it.next?.released },
-    )
-    if (visible.isEmpty()) {
-        CenteredMessage("No shows here.")
-        return
-    }
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(3),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        contentPadding = PaddingValues(bottom = 24.dp),
-    ) {
-        items(visible, key = { it.first.showId }) { show ->
-            val target = show.next ?: show.last ?: show.first
-            val extra = when {
-                show.next != null -> "in ${countdownText(show.next.released, now)}"
-                show.last != null -> "${show.aired} aired"
-                else -> null
-            }
-            EpisodeRow(target, onClick = { onOpen(target) }, extra = extra)
-        }
-    }
-}
-
-private fun countdownText(target: Instant, now: Instant): String {
-    val diff = Duration.between(now, target)
-    if (diff.toMinutes() < 60) return "${diff.toMinutes().coerceAtLeast(1)} min"
-    if (diff.toHours() < 24) return "${diff.toHours()} h"
-    val zone = ZoneId.systemDefault()
-    val days = java.time.temporal.ChronoUnit.DAYS.between(now.atZone(zone).toLocalDate(), target.atZone(zone).toLocalDate())
-    return if (days == 1L) "1 day" else "$days days"
 }

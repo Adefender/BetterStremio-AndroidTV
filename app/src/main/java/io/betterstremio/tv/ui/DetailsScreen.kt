@@ -84,7 +84,7 @@ fun DetailsScreen(screen: Screen.Details) {
     val details by rememberCoreState(Field.META_DETAILS) { StremioCore.get(it, MetaDetails) }
 
     // The episode whose streams are shown (series), or null for the episode list.
-    var streamsFor by rememberSaveable { mutableStateOf(screen.videoId.takeIf { screen.continueFrom != null }) }
+    var streamsFor by rememberSaveable { mutableStateOf(screen.videoId.takeIf { screen.continueFrom != null || screen.openStreams }) }
     // The episode opened last, so Back from its streams returns to it.
     var lastOpened by rememberSaveable { mutableStateOf(streamsFor) }
     LaunchedEffect(screen) { Actions.loadMetaDetails(screen.type, screen.id, streamsFor) }
@@ -126,6 +126,9 @@ fun DetailsScreen(screen: Screen.Details) {
                     metaRequest = loaded.metaItem?.request,
                     subtitlesPath = ResourcePath(resource = "subtitles", type = meta.type, id = videoId, extra = emptyList()),
                     title = selectedVideo?.let { episodeTitle(meta, it) } ?: meta.name,
+                    name = meta.name,
+                    logo = meta.logo ?: metahubLogo(meta.id),
+                    background = meta.background ?: metahubBackground(meta.id),
                 ),
             )
         }
