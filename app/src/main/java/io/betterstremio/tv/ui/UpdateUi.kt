@@ -61,7 +61,7 @@ private fun UpdateDialog(release: Updater.Release, onDismiss: () -> Unit) {
     var needsPermission by remember { mutableStateOf(false) }
     DialogCard("Version ${release.version} is available", onDismiss) {
         Text(
-            if (needsPermission) "Allow BetterStremio to install apps on the next screen, then come back and choose Update again."
+            if (needsPermission) "Allow Lumière to install apps on the next screen, then come back and choose Update again."
             else release.notes.ifEmpty { "You have ${BuildConfig.VERSION_NAME}." },
             style = Type.body,
             maxLines = 10,

@@ -146,17 +146,7 @@ fun DetailsScreen(screen: Screen.Details) {
     }
 
     Box(Modifier.fillMaxSize()) {
-        PosterImage(meta.background ?: metahubBackground(meta.id), Modifier.fillMaxSize(), ContentScale.Crop)
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(Brush.horizontalGradient(0f to Palette.background.copy(alpha = 0.92f), 0.55f to Palette.background.copy(alpha = 0.55f), 1f to Palette.background.copy(alpha = 0.25f))),
-        )
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to Palette.background.copy(alpha = 0.9f))),
-        )
+        DetailsArt(meta.background ?: metahubBackground(meta.id), Modifier.fillMaxSize())
 
         Column(
             Modifier

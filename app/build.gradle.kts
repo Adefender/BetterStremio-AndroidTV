@@ -15,7 +15,7 @@ android {
         minSdk = 23
         targetSdk = 36
         // For a release, change only the name; the code follows from it (0.2.0 -> 200).
-        versionName = (findProperty("appVersion") as String?) ?: "0.2.0"
+        versionName = (findProperty("appVersion") as String?) ?: "0.3.0"
         versionCode = versionName!!.split('.').map { it.toInt() }.let { (major, minor, patch) -> major * 10_000 + minor * 100 + patch }
         // Where the app looks for updates. -PupdateUrl and -PdevHooks=true are for testing.
         buildConfigField("String", "UPDATE_URL", "\"${findProperty("updateUrl") ?: "https://api.github.com/repos/Adefender/BetterStremio-AndroidTV/releases/latest"}\"")

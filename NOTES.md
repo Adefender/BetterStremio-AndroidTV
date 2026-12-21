@@ -13,7 +13,17 @@
 | 95th percentile | 57-101 ms | 53-97 ms |
 | Median GPU time | 6-7 ms | 8-9 ms |
 
+After adding Spotlight and Featured rows (2026-12-22): median 22-26 ms, GPU 4-5 ms, 90th percentile 48-73 ms.
+
+Also tested on 2026-12-22:
+- ASS subtitles: signs, moving and rotated text, karaoke and speech together, embedded fonts, size, delay, "My style", plain SRT.
+- Automatic choice of the audio and subtitle language from the settings.
+- Spotlight, Featured rows, Week and Countdowns, the loading logo.
+- Updating: the prompt and permission screen on the TV; the whole update (0.1.9 to 0.2.0) on the emulator only.
+
 ## Not tested
+- **Updating from a real GitHub release**, and the final install step on the TV itself.
+- **Choosing tracks remembered per show** from another device.
 - **The app's own streaming server with the native UI.** The official app's server held port 11470 during the tests, so
   BetterStremio used that one. Its own server starts when that port is free (official app disabled or uninstalled).
 - **Torrent streams without debrid**, 4K, HEVC, HDR, DTS and TrueHD on this TV.
@@ -22,7 +32,10 @@
 
 ## Gaps
 - Home layout is read from the account, not edited on the TV. Add-ons are installed from the phone, PC or web UI.
-- No subtitle delay, audio delay, intro skipping or styled ASS subtitles in the native player.
+- **No public releases yet.** The APK contains Stremio's proprietary `server.js`. Downloading it from Stremio on first start
+  would let the APK be published.
+- No audio delay or intro skipping in the native player.
+- While the player's controls are open they cover the lowest line of ASS subtitles; plain subtitles move up.
 - Trailers and external links open in another app.
 - Release builds use the debug key. A proper keystore would allow builds from other machines.
 - One universal APK; per-ABI splits would make it much smaller.

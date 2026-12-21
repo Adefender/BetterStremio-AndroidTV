@@ -89,7 +89,7 @@ fun LoginScreen(onGuest: () -> Unit) {
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(56.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.width(420.dp)) {
-                AppMark(48.dp)
+                AppLogo(Modifier.width(230.dp))
                 Spacer(Modifier.height(24.dp))
                 Text("Log in to Stremio", style = Type.heroTitle)
                 Spacer(Modifier.height(14.dp))

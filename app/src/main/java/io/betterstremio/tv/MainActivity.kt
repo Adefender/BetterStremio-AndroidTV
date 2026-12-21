@@ -26,7 +26,7 @@ import io.betterstremio.tv.core.Actions
 import io.betterstremio.tv.core.StremioCore
 import io.betterstremio.tv.core.rememberCoreState
 import io.betterstremio.tv.ui.BetterStremioTheme
-import io.betterstremio.tv.ui.CenteredMessage
+import io.betterstremio.tv.ui.StartingLogo
 import io.betterstremio.tv.ui.DetailsScreen
 import io.betterstremio.tv.ui.LocalNavigator
 import io.betterstremio.tv.ui.LoginScreen
@@ -75,7 +75,7 @@ class MainActivity : ComponentActivity() {
         val ready by StremioCore.ready.collectAsState()
         val ctx by rememberCoreState(Field.CTX) { StremioCore.get(it, Ctx) }
         if (!ready || ctx == null) {
-            CenteredMessage("Starting…")
+            StartingLogo()
             return
         }
         val authKey = ctx?.profile?.auth?.key?.takeIf { it.isNotEmpty() }

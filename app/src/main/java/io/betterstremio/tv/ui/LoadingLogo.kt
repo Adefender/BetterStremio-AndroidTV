@@ -30,22 +30,11 @@ import coil3.compose.AsyncImage
 /** The title's logo, slowly breathing while its stream loads; its name when it has no logo. */
 @Composable
 fun LoadingLogo(logo: String?, name: String, background: String?, modifier: Modifier = Modifier) {
-    val breath by rememberInfiniteTransition(label = "loading").animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1400, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "breath",
-    )
+    val breathing = breathing()
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         if (background != null) {
             PosterImage(background, Modifier.fillMaxSize(), ContentScale.Crop, placeholder = Color.Black)
             Box(Modifier.fillMaxSize().background(Color(0xB3000000)))
-        }
-        // Read in the layer block, so each frame only redraws and nothing recomposes.
-        val breathing = Modifier.graphicsLayer {
-            alpha = 0.45f + 0.55f * breath
-            scaleX = 0.96f + 0.08f * breath
-            scaleY = scaleX
         }
         var failed by remember(logo) { mutableStateOf(logo == null) }
         if (failed) {
@@ -59,5 +48,28 @@ fun LoadingLogo(logo: String?, name: String, background: String?, modifier: Modi
                 modifier = breathing.width(340.dp).height(130.dp),
             )
         }
+    }
+}
+
+/** The app's own logo while it starts. */
+@Composable
+fun StartingLogo() {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { AppLogo(breathing().width(320.dp)) }
+}
+
+/** Fades and grows slowly, back and forth. */
+@Composable
+private fun breathing(): Modifier {
+    val breath by rememberInfiniteTransition(label = "loading").animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1400, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "breath",
+    )
+    // Read in the layer block, so each frame only redraws and nothing recomposes.
+    return Modifier.graphicsLayer {
+        alpha = 0.45f + 0.55f * breath
+        scaleX = 0.96f + 0.08f * breath
+        scaleY = scaleX
     }
 }

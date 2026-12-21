@@ -1,7 +1,7 @@
 package io.betterstremio.tv.ui
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -139,12 +139,20 @@ fun HomeScreen() {
     // Spotlight and Featured rows fill the screen; for other rows the focused title shows on top.
     val firstIsLarge = hasSpotlight || rows.firstOrNull()?.layout?.view == RowView.FEATURED
     val position = remember { HomePosition() }
-    if (position.row == null) position.large = firstIsLarge
-    val header by animateFloatAsState(if (position.large) 0f else 1f, tween(260), label = "header")
+    // Only drawing reads the animation, so moving between rows doesn't recompose the page.
+    val header = remember { Animatable(if (firstIsLarge) 0f else 1f) }
+    LaunchedEffect(firstIsLarge) {
+        if (!position.moved) {
+            position.large = firstIsLarge
+            header.snapTo(if (firstIsLarge) 0f else 1f)
+        }
+    }
     val scope = rememberCoroutineScope()
     val onRowFocused: (String, Int, Boolean) -> Unit = remember(listState) {
         { key, index, large ->
+            if (position.large != large) scope.launch { header.animateTo(if (large) 0f else 1f, tween(260)) }
             position.large = large
+            position.moved = true
             if (position.row != key) {
                 position.row = key
                 if (large) scope.launch { listState.alignTop(key, index) }
@@ -156,7 +164,7 @@ fun HomeScreen() {
     val open: (Tile) -> Unit = remember(nav) { { tile -> nav.push(Screen.Details(tile.type, tile.id, tile.videoId)) } }
 
     Box(Modifier.fillMaxSize().onPreviewKeyEvent { moved = true; false }) {
-        Hero(focused, Modifier.graphicsLayer { alpha = header })
+        Hero(focused, Modifier.graphicsLayer { alpha = header.value })
 
         if (board == null) {
             CenteredMessage("Loading…")
@@ -172,13 +180,13 @@ fun HomeScreen() {
                 modifier = Modifier
                     .fillMaxSize()
                     // Rows above the focused one end at the header.
-                    .drawWithContent { clipRect(top = HEADER_HEIGHT.toPx() * header) { this@drawWithContent.drawContent() } },
+                    .drawWithContent { clipRect(top = HEADER_HEIGHT.toPx() * header.value) { this@drawWithContent.drawContent() } },
                 contentPadding = PaddingValues(top = if (firstIsLarge) 0.dp else HEADER_HEIGHT, bottom = 320.dp),
             ) {
                 if (hasSpotlight) {
                     item(key = SPOTLIGHT_KEY) {
                         Box(Modifier.onFocusChanged { if (it.hasFocus) onRowFocused(SPOTLIGHT_KEY, 0, true) }) {
-                            Spotlight(spotlight, active = position.row == null || position.row == SPOTLIGHT_KEY, focusMemory, onWatch = watch, onDetails = open)
+                            Spotlight(spotlight, active = position.onSpotlight, focusMemory, onWatch = watch, onDetails = open)
                         }
                     }
                 }
@@ -210,8 +218,17 @@ private val HEADER_HEIGHT = 196.dp
 
 /** Which row has focus. */
 private class HomePosition {
-    var row by mutableStateOf<String?>(null)
-    var large by mutableStateOf(false)
+    var row: String? = null
+        set(value) {
+            field = value
+            onSpotlight = value == SPOTLIGHT_KEY
+        }
+    var large = false
+    var moved = false
+
+    /** The only part that composition follows. */
+    var onSpotlight by mutableStateOf(true)
+        private set
 }
 
 /** Lines ordinary rows up under the header; large ones are placed by [alignTop] as a whole. */

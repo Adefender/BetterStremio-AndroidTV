@@ -1,4 +1,6 @@
-# BetterStremio for Android TV
+# Lumière
+
+BetterStremio for Android TV. The app is called Lumière; its package is still `io.betterstremio.tv`.
 
 A native Android TV app for [BetterStremio](../BetterStremio), with the navigation and layout of Stremio's own TV app plus
 BetterStremio's features: the customised Home page, Calendar and Library, all synced through your Stremio account.
@@ -26,8 +28,25 @@ core/CalendarData     episodes from Cinemeta, 100 shows per request
 WebUiActivity         the web app in a WebView (ShellBridge, MpvPlayer, nodejs-project/)
 ```
 
-Layout changes are made in BetterStremio on the web and read here. If Continue Watching is hidden there because Spotlight
-shows it, the TV shows it as the first row, since the TV has no Spotlight.
+Layout changes are made in BetterStremio on the web and read here, including Spotlight (when it shows Continue Watching) and the
+Row, Grid and Featured layouts. Spotlight from add-on catalogs isn't shown: that choice doesn't sync to the account.
+Whether Spotlight is switched on doesn't sync either, so the TV shows it whenever its source is Continue Watching.
+
+## Subtitles
+
+`ui/SubtitleStyle.kt` has the style, its panel and the delay. ASS/SSA tracks are drawn by libass (`ass-media`) with their own fonts,
+positions and animation; "My style" draws them as plain text in the chosen style. Size, position, colours, boldness and
+opacity are Stremio account settings; font, edge and the ASS choice stay on the TV.
+
+## Updates
+
+`core/Updater.kt` reads the latest GitHub release of `Adefender/BetterStremio-AndroidTV` (`UPDATE_URL` in `app/build.gradle.kts`), at start
+and from Settings. To release: raise `versionName`, build, and attach the APK to a release tagged `v<versionName>`.
+Every release must be signed with the same key (`~/.android/debug.keystore` on this machine): **back it up**.
+The releases must be public, so `server.js` has to come out of the APK first (see `NOTES.md`).
+
+To test: `-PappVersion=0.1.9 -PupdateUrl=http://localhost:8099/latest -PdevHooks=true`. The last one also allows
+`adb shell am start -n io.betterstremio.tv/.MainActivity --es play <video URL>`.
 
 ## Remote control
 
@@ -73,7 +92,7 @@ The TV asks you to allow the debugging connection the first time.
 **With a file manager**: copy `app-release.apk` to a USB stick (or use *Send Files to TV*), open it on the TV with a file manager
 (e.g. *File Commander*/*X-plore*), and allow *Install unknown apps* for that file manager when asked.
 
-BetterStremio then appears in the TV's app row. Log in with the code it shows, at link.stremio.com or by scanning the QR code.
+Lumière then appears in the TV's app row. Log in with the code it shows, at link.stremio.com or by scanning the QR code.
 
 ## Status
 

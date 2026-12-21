@@ -57,6 +57,7 @@ import androidx.tv.material3.Text
 import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
+import coil3.request.crossfade
 import coil3.request.transformations
 import io.betterstremio.tv.core.Cinemeta
 import io.betterstremio.tv.core.RowShape
@@ -298,14 +299,30 @@ private fun artRequest(context: android.content.Context, url: String?, art: ArtF
 
 private fun artRequest(context: android.content.Context, tile: Tile, art: ArtFade) = artRequest(context, tile.artSources().firstOrNull(), art)
 
-private val SpotlightArt = ArtFade("spotlight-1", 1280, 528, solidEdges = true)
-private val FeaturedArt = ArtFade("featured-1", 1152, 363, solidEdges = false)
+private val SpotlightArt = ArtFade("spotlight-1", 1280, 528, Shade(listOf(0.94f, 0.55f, 0f), listOf(0f, 0.36f, 0.68f), 0.55f, 1f))
+private val FeaturedArt = ArtFade("featured-1", 1152, 363, Shade(listOf(0.82f, 0.55f, 0f), listOf(0f, 0.36f, 0.68f), 0.55f, 0.6f))
+private val DetailsFade = ArtFade("details-1", 1280, 720, Shade(listOf(0.92f, 0.55f, 0.25f), listOf(0f, 0.55f, 1f), 0.45f, 0.9f))
+
+/** A title page's backdrop, darkened for the text and controls over it. */
+@Composable
+fun DetailsArt(url: String?, modifier: Modifier) {
+    val context = LocalContext.current
+    AsyncImage(
+        model = remember(url) { ImageRequest.Builder(context).data(url).transformations(DetailsFade).crossfade(200).build() },
+        contentDescription = null,
+        contentScale = ContentScale.FillBounds,
+        modifier = modifier,
+    )
+}
+
+/** Darkness from left to right ([side], at [stops]) and from [bottomStart] down to [bottom]. */
+private class Shade(val side: List<Float>, val stops: List<Float>, val bottomStart: Float, val bottom: Float)
 
 /**
  * Crops a backdrop and draws the shade behind the text into it once, because blending large
- * gradients on every frame is slow on the TV. [solidEdges] fades into the page's background.
+ * gradients on every frame is slow on the TV.
  */
-private class ArtFade(name: String, private val width: Int, private val height: Int, private val solidEdges: Boolean) : coil3.transform.Transformation() {
+private class ArtFade(name: String, private val width: Int, private val height: Int, private val shade: Shade) : coil3.transform.Transformation() {
     override val cacheKey = name
 
     override suspend fun transform(input: android.graphics.Bitmap, size: coil3.size.Size): android.graphics.Bitmap {
@@ -328,9 +345,9 @@ private class ArtFade(name: String, private val width: Int, private val height: 
         val w = width.toFloat()
         val h = height.toFloat()
         val clamp = android.graphics.Shader.TileMode.CLAMP
-        paint.shader = android.graphics.LinearGradient(0f, 0f, w, 0f, intArrayOf(shade(if (solidEdges) 0.94f else 0.82f), shade(0.55f), shade(0f)), floatArrayOf(0f, 0.36f, 0.68f), clamp)
+        paint.shader = android.graphics.LinearGradient(0f, 0f, w, 0f, IntArray(3) { shade(shade.side[it]) }, shade.stops.toFloatArray(), clamp)
         canvas.drawRect(0f, 0f, w, h, paint)
-        paint.shader = android.graphics.LinearGradient(0f, h * 0.55f, 0f, h, shade(0f), shade(if (solidEdges) 1f else 0.6f), clamp)
+        paint.shader = android.graphics.LinearGradient(0f, h * shade.bottomStart, 0f, h, shade(0f), shade(shade.bottom), clamp)
         canvas.drawRect(0f, 0f, w, h, paint)
         return output
     }

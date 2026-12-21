@@ -183,7 +183,7 @@ fun SettingsScreen() {
             }
             item {
                 val update by Updater.state.collectAsState()
-                SettingRow("BetterStremio for Android TV", updateStatus(update)) { UpdateButton(update) }
+                SettingRow("Lumière", updateStatus(update)) { UpdateButton(update) }
             }
         }
     }

@@ -91,11 +91,8 @@ fun RailScaffold(tab: Tab?, content: @Composable () -> Unit) {
                     .padding(horizontal = 10.dp, vertical = 16.dp),
             ) {
                 Row(Modifier.padding(start = 6.dp, bottom = 22.dp), verticalAlignment = Alignment.CenterVertically) {
-                    AppMark()
-                    if (value == DrawerValue.Open) {
-                        Spacer(Modifier.width(12.dp))
-                        Text("BetterStremio", style = Type.rowTitle)
-                    }
+                    // The whole logo is the mark plus the name, at the same scale.
+                    if (value == DrawerValue.Open) AppLogo(Modifier.width(147.dp)) else AppMark()
                 }
                 TABS.forEach { entry ->
                     RailItem(
@@ -152,17 +149,19 @@ private fun RailItem(entry: TabEntry, current: Boolean, open: Boolean, onClick: 
     }
 }
 
+/** The app's play mark. */
 @Composable
-fun AppMark(size: androidx.compose.ui.unit.Dp = 34.dp) {
-    Box(
-        Modifier
-            .size(size)
-            .clip(RoundedCornerShape(10.dp))
-            .background(Brush.linearGradient(listOf(Color(0xFF8A6CFF), Color(0xFF5B3FD6)))),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(size * 0.65f))
-    }
+fun AppMark(size: androidx.compose.ui.unit.Dp = 32.dp) {
+    androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(io.betterstremio.tv.R.drawable.logo_mark), "Lumière", Modifier.size(size))
+}
+
+/** The mark with the name; its height follows from its width. */
+@Composable
+fun AppLogo(modifier: Modifier = Modifier) {
+    androidx.compose.foundation.Image(
+        androidx.compose.ui.res.painterResource(io.betterstremio.tv.R.drawable.logo_full), "Lumière", modifier,
+        contentScale = androidx.compose.ui.layout.ContentScale.FillWidth,
+    )
 }
 
 @Composable

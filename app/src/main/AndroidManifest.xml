@@ -15,7 +15,7 @@
     <application
         android:name=".BetterStremioApp"
         android:allowBackup="false"
-        android:banner="@drawable/banner"
+        android:banner="@drawable/lumiere_banner"
         android:hardwareAccelerated="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
