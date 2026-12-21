@@ -1,0 +1,118 @@
+// Entry point for the embedded Node.js runtime (nodejs-mobile).
+//
+// 1. Serves the bundled BetterStremio web UI on http://127.0.0.1:11480 (like the
+//    `--webui-url=http://localhost:8080` dev server used with stremio-shell-ng),
+//    injecting /android-shell.js so the UI sees a shell transport.
+// 2. Starts Stremio's own streaming server (server.js) on 127.0.0.1:11470.
+//
+// argv: node main.js <filesDir> <cacheDir>
+'use strict';
+
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+
+const filesDir = process.argv[2] || __dirname;
+const cacheDir = process.argv[3] || path.join(filesDir, 'cache');
+
+const WEB_PORT = 11480;
+const WEB_ROOT = path.join(__dirname, 'web');
+const SHIM_PATH = path.join(__dirname, 'android-shell.js');
+
+process.env.APP_PATH = process.env.APP_PATH || path.join(filesDir, 'stremio-server');
+process.env.HOME = process.env.HOME || filesDir;
+process.env.TMPDIR = process.env.TMPDIR || cacheDir;
+process.env.NO_CORS = '1';
+// Nothing to discover on the TV itself; avoids SSDP/mDNS scanning.
+process.env.CASTING_DISABLED = '1';
+
+for (const dir of [process.env.APP_PATH, cacheDir]) {
+    try { fs.mkdirSync(dir, { recursive: true }); } catch (e) { /* exists */ }
+}
+
+process.on('uncaughtException', (err) => {
+    console.error('[main] uncaughtException', err && err.stack || err);
+});
+process.on('unhandledRejection', (err) => {
+    console.error('[main] unhandledRejection', err && err.stack || err);
+});
+
+const MIME = {
+    '.html': 'text/html; charset=utf-8',
+    '.js': 'text/javascript; charset=utf-8',
+    '.mjs': 'text/javascript; charset=utf-8',
+    '.css': 'text/css; charset=utf-8',
+    '.json': 'application/json; charset=utf-8',
+    '.wasm': 'application/wasm',
+    '.svg': 'image/svg+xml',
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.gif': 'image/gif',
+    '.webp': 'image/webp',
+    '.ico': 'image/x-icon',
+    '.woff': 'font/woff',
+    '.woff2': 'font/woff2',
+    '.ttf': 'font/ttf',
+    '.otf': 'font/otf',
+    '.txt': 'text/plain; charset=utf-8',
+    '.webmanifest': 'application/manifest+json',
+};
+
+let indexHtml = null;
+function getIndexHtml() {
+    if (indexHtml === null) {
+        const raw = fs.readFileSync(path.join(WEB_ROOT, 'index.html'), 'utf8');
+        // Must run before the app bundle so useShell() finds window.chrome.webview.
+        indexHtml = raw.replace(/<head([^>]*)>/i, '<head$1><script src="/android-shell.js"></script>');
+    }
+    return indexHtml;
+}
+
+const webServer = http.createServer((req, res) => {
+    try {
+        const url = new URL(req.url, 'http://127.0.0.1');
+        let pathname = decodeURIComponent(url.pathname);
+
+        if (pathname === '/android-shell.js') {
+            res.writeHead(200, { 'Content-Type': MIME['.js'], 'Cache-Control': 'no-cache' });
+            return fs.createReadStream(SHIM_PATH).pipe(res);
+        }
+        if (pathname === '/' || pathname === '/index.html') {
+            res.writeHead(200, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-cache' });
+            return res.end(getIndexHtml());
+        }
+
+        const filePath = path.normalize(path.join(WEB_ROOT, pathname));
+        if (!filePath.startsWith(WEB_ROOT)) {
+            res.writeHead(403);
+            return res.end();
+        }
+        fs.stat(filePath, (err, stat) => {
+            if (err || !stat.isFile()) {
+                res.writeHead(404);
+                return res.end('Not found');
+            }
+            const type = MIME[path.extname(filePath).toLowerCase()] || 'application/octet-stream';
+            // Commit-hashed bundle paths can be cached forever.
+            const cache = /\/[0-9a-f]{40}\//.test(pathname) ? 'public, max-age=31536000, immutable' : 'no-cache';
+            res.writeHead(200, { 'Content-Type': type, 'Content-Length': stat.size, 'Cache-Control': cache });
+            fs.createReadStream(filePath).pipe(res);
+        });
+    } catch (e) {
+        res.writeHead(500);
+        res.end(String(e));
+    }
+});
+
+webServer.listen(WEB_PORT, '127.0.0.1', () => {
+    console.log('[main] web UI on http://127.0.0.1:' + WEB_PORT);
+});
+
+console.log('[main] node', process.version, process.platform, process.arch, 'APP_PATH=' + process.env.APP_PATH);
+try {
+    require('./server.js');
+    console.log('[main] server.js loaded');
+} catch (e) {
+    console.error('[main] failed to start server.js', e && e.stack || e);
+}
