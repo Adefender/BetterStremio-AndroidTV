@@ -2,6 +2,7 @@ package io.betterstremio.tv
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Color
@@ -196,7 +197,39 @@ class MainActivity : Activity(), ShellBridge.Delegate {
                 if (ok) webView.loadUrl(WEB_UI_URL)
                 else splash.text = getString(R.string.start_failed)
             }
+            if (ok) checkServerPort()
         }.start()
+    }
+
+    /** Warns when another app (the official Stremio app's server) already holds port 11470. */
+    private fun checkServerPort() {
+        val deadline = SystemClock.elapsedRealtime() + 20_000
+        while (SystemClock.elapsedRealtime() < deadline) {
+            val busy = try {
+                val conn = URL(WEB_UI_URL + "android-status").openConnection() as HttpURLConnection
+                conn.connectTimeout = 1000
+                conn.readTimeout = 2000
+                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                conn.disconnect()
+                JSONObject(body).opt("serverPortBusy")
+            } catch (e: Exception) {
+                null
+            }
+            if (busy is Boolean) {
+                if (busy) main.post { showPortBusyDialog() }
+                return
+            }
+            Thread.sleep(500)
+        }
+    }
+
+    private fun showPortBusyDialog() {
+        if (isFinishing || isDestroyed) return
+        AlertDialog.Builder(this)
+            .setTitle(R.string.port_busy_title)
+            .setMessage(R.string.port_busy_message)
+            .setPositiveButton(android.R.string.ok, null)
+            .show()
     }
 
     // ------------------------------------------------------------------ shell methods

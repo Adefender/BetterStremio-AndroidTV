@@ -5,4 +5,6 @@
     <string name="start_failed">The built-in streaming server did not start.\nRestart the app; if it keeps failing, check `adb logcat -s NODEJS NodeRunner`.</string>
     <string name="press_back_again">Press Back again to leave BetterStremio</string>
     <string name="no_browser">No app can open %1$s</string>
+    <string name="port_busy_title">Another streaming server is running</string>
+    <string name="port_busy_message">The official Stremio app is running its own streaming server in the background, so BetterStremio is using that one instead of its built-in server.\n\nTo use the built-in server, disable or uninstall the official Stremio app (Settings → Apps), then restart BetterStremio.</string>
 </resources>

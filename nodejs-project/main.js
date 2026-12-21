@@ -59,6 +59,9 @@ const MIME = {
     '.webmanifest': 'application/manifest+json',
 };
 
+// Reported to the native app on /android-status. null = not checked yet.
+const status = { serverPortBusy: null };
+
 let indexHtml = null;
 function getIndexHtml() {
     if (indexHtml === null) {
@@ -74,6 +77,10 @@ const webServer = http.createServer((req, res) => {
         const url = new URL(req.url, 'http://127.0.0.1');
         let pathname = decodeURIComponent(url.pathname);
 
+        if (pathname === '/android-status') {
+            res.writeHead(200, { 'Content-Type': MIME['.json'], 'Cache-Control': 'no-store' });
+            return res.end(JSON.stringify(status));
+        }
         if (pathname === '/android-shell.js') {
             res.writeHead(200, { 'Content-Type': MIME['.js'], 'Cache-Control': 'no-cache' });
             return fs.createReadStream(SHIM_PATH).pipe(res);
@@ -135,9 +142,25 @@ process._linkedBinding = function (name) {
 };
 
 console.log('[main] node', process.version, process.platform, process.arch, 'APP_PATH=' + process.env.APP_PATH);
-try {
-    require('./server.js');
-    console.log('[main] server.js loaded');
-} catch (e) {
-    console.error('[main] failed to start server.js', e && e.stack || e);
+
+// server.js hard-codes port 11470. If another app (the official Stremio app's background
+// ServerService) already holds it, our UI would silently use that server instead.
+// Detect it so the native side can warn.
+function isPortFree(port) {
+    return new Promise((resolve) => {
+        const probe = require('net').createServer();
+        probe.once('error', () => resolve(false));
+        probe.listen(port, () => probe.close(() => resolve(true)));
+    });
 }
+
+isPortFree(11470).then((free) => {
+    status.serverPortBusy = !free;
+    if (!free) console.error('[main] port 11470 is already in use by another app; the UI will use that server');
+    try {
+        require('./server.js');
+        console.log('[main] server.js loaded');
+    } catch (e) {
+        console.error('[main] failed to start server.js', e && e.stack || e);
+    }
+});

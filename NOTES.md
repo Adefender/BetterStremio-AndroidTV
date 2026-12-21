@@ -1,5 +1,13 @@
 # Status and what's left
 
+## Tested on your TV
+- **Philips TPM191E, Android 12, 32-bit ARM (armeabi-v7a):** installs over adb and the UI loads. The embedded Node runs on ARM.
+- **Conflict with the official app.** The official Stremio app (`com.stremio.one`) runs a permanent foreground `ServerService`,
+  started at boot, that holds port 11470. `server.js` hard-codes that port. Ours falls back to 11471, which the UI doesn't use,
+  so BetterStremio ends up using the official app's server. The app detects this (`/android-status`) and shows a dialog.
+  The fix is to disable or uninstall the official app: `adb shell pm disable-user --user 0 com.stremio.one` (reversible with
+  `pm enable com.stremio.one`).
+
 ## Not verified yet
 - **A real TV (ARM).** Only the x86_64 Android TV emulator was tested. The arm64-v8a and armeabi-v7a builds are in the APK but have never run.
 - **Logging in.** Not tried: you log in yourself.
