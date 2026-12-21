@@ -51,14 +51,14 @@ fun AddonsScreen() {
     val addons by rememberCoreState(Field.ADDONS) { StremioCore.get(it, AddonsWithFilters) }
     var confirm by remember { mutableStateOf<AddonDescriptor?>(null) }
     LaunchedEffect(Unit) {
-        // An empty base selects the installed add-ons.
+        // An empty base selects the installed add-ons; an empty type means every type.
         StremioCore.dispatch(
             Action(
                 type = Action.Type.Load(
                     ActionLoad(
                         args = ActionLoad.Args.AddonsWithFilters(
                             AddonsWithFilters.Selected(
-                                request = ResourceRequest(base = "", path = ResourcePath(resource = "addon_catalog", type = "all", id = "", extra = emptyList())),
+                                request = ResourceRequest(base = "", path = ResourcePath(resource = "addon_catalog", type = "", id = "", extra = emptyList())),
                             ),
                         ),
                     ),
@@ -78,7 +78,7 @@ fun AddonsScreen() {
         )
         Spacer(Modifier.height(16.dp))
         if (installed.isEmpty()) {
-            CenteredMessage("Loading…")
+            CenteredMessage(if (addons?.catalog?.ready == null) "Loading…" else "No add-ons installed.")
             return@Column
         }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 40.dp)) {
@@ -90,7 +90,7 @@ fun AddonsScreen() {
                         .padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    PosterImage(addon.manifest.logo, Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)), ContentScale.Fit)
+                    PosterImage(addon.manifest.logo, Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)), ContentScale.Fit, placeholder = Palette.surfaceHigh)
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         Text("${addon.manifest.name}  ${addon.manifest.version}", style = Type.label)
@@ -177,7 +177,6 @@ fun SettingsScreen() {
         }
     }
 
-    val pick: (String, (String) -> Unit) -> Unit = { _, _ -> }
     when (menu) {
         "subtitles", "audio" -> OptionsDialog(
             if (menu == "subtitles") "Subtitles language" else "Audio language",

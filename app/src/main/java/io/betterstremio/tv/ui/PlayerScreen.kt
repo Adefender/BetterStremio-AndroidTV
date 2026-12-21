@@ -43,6 +43,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -83,6 +84,8 @@ import io.betterstremio.tv.core.Actions
 import io.betterstremio.tv.core.StremioCore
 import io.betterstremio.tv.core.rememberCoreState
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import java.net.URLEncoder
 import com.stremio.core.models.Player as CorePlayer
 
@@ -174,6 +177,8 @@ fun PlayerScreen(screen: Screen.Play) {
             "$SERVER/${tramvai.infoHash}/${tramvai.fileIdx ?: -1}"
         } ?: screen.stream.url?.url ?: return@LaunchedEffect
         if (url == mediaUrl) return@LaunchedEffect
+        // The library item (with the saved position) arrives with the title's details.
+        withTimeoutOrNull(4000) { snapshotFlow { core?.libraryItem }.first { it != null } }
         mediaUrl = url
         val resumeAt = core?.libraryItem?.state?.let { state ->
             val videoId = screen.subtitlesPath?.id
@@ -201,16 +206,20 @@ fun PlayerScreen(screen: Screen.Play) {
     }
 
     val nextVideo = core?.nextVideo
+    val continueFrom = Screen.ContinueFrom(screen.streamRequest?.base, screen.stream.behaviorHints.bingeGroup)
     LaunchedEffect(ended) {
         if (!ended) return@LaunchedEffect
         Actions.playerEnded()
         val meta = core?.metaItem?.ready
         if (nextVideo != null && meta != null) {
-            nav.replace(Screen.Details(meta.type, meta.id, nextVideo.id))
+            nav.replace(Screen.Details(meta.type, meta.id, nextVideo.id, continueFrom))
         } else {
             nav.pop()
         }
     }
+
+    // Seeking brings up the controls on the seek bar, anything else on Play.
+    var seekFocused by remember { mutableStateOf(false) }
 
     fun touch() {
         lastInteraction = System.currentTimeMillis()
@@ -249,16 +258,28 @@ fun PlayerScreen(screen: Screen.Play) {
             .build()
     }
 
-    BackHandler {
+    fun goBack() {
         when {
-            panel != Panel.NONE -> panel = Panel.NONE
+            panel != Panel.NONE -> {
+                panel = Panel.NONE
+                lastInteraction = System.currentTimeMillis()
+            }
             controlsVisible && playing -> controlsVisible = false
             else -> nav.pop()
         }
     }
+    BackHandler { goBack() }
 
     val rootFocus = remember { FocusRequester() }
     val playFocus = remember { FocusRequester() }
+    val seekFocus = remember { FocusRequester() }
+    // The button focus returns to when its panel closes.
+    val panelFocus = remember { Panel.entries.associateWith { FocusRequester() } }
+    var lastPanel by remember { mutableStateOf(Panel.NONE) }
+    fun open(next: Panel) {
+        lastPanel = next
+        panel = next
+    }
 
     Box(
         Modifier
@@ -266,6 +287,11 @@ fun PlayerScreen(screen: Screen.Play) {
             .background(Color.Black)
             .focusRequester(rootFocus)
             .onPreviewKeyEvent { event ->
+                if (event.key == Key.Back) {
+                    // Compose would spend the first Back on moving focus out of the controls.
+                    if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) goBack()
+                    return@onPreviewKeyEvent true
+                }
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when (event.key.nativeKeyCode) {
                     AndroidKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, AndroidKeyEvent.KEYCODE_SPACE -> { exo.playWhenReady = !exo.playWhenReady; touch(); true }
@@ -276,11 +302,11 @@ fun PlayerScreen(screen: Screen.Play) {
                     else -> {
                         if (!controlsVisible && panel == Panel.NONE) {
                             when (event.key) {
-                                Key.DirectionLeft -> { seekBy(-SEEK_STEP_MS); true }
-                                Key.DirectionRight -> { seekBy(SEEK_STEP_MS); true }
+                                Key.DirectionLeft -> { seekFocused = true; seekBy(-SEEK_STEP_MS); true }
+                                Key.DirectionRight -> { seekFocused = true; seekBy(SEEK_STEP_MS); true }
                                 Key.DirectionCenter, Key.Enter, Key.DirectionUp, Key.DirectionDown -> {
+                                    seekFocused = false
                                     touch()
-                                    runCatching { playFocus.requestFocus() }
                                     true
                                 }
                                 else -> false
@@ -301,9 +327,14 @@ fun PlayerScreen(screen: Screen.Play) {
                     player = exo
                     setShutterBackgroundColor(android.graphics.Color.BLACK)
                     setKeepContentOnPlayerReset(true)
+                    subtitleView?.applyProfileStyle()
                 }
             },
-            update = { it.resizeMode = resizeMode },
+            update = {
+                it.resizeMode = resizeMode
+                // Subtitles move up while the controls are on screen.
+                it.subtitleView?.setBottomPaddingFraction(if (controlsVisible || panel != Panel.NONE) 0.3f else 0.08f)
+            },
             modifier = Modifier.fillMaxSize(),
         )
 
@@ -331,7 +362,7 @@ fun PlayerScreen(screen: Screen.Play) {
                 ) {
                     Text(screen.title, style = Type.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.height(14.dp))
-                    SeekBar(position, duration, onSeek = { seekBy(it) })
+                    SeekBar(position, duration, onSeek = { seekBy(it) }, modifier = Modifier.focusRequester(seekFocus))
                     Spacer(Modifier.height(16.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         ControlButton(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, Modifier.focusRequester(playFocus)) {
@@ -343,15 +374,15 @@ fun PlayerScreen(screen: Screen.Play) {
                                 val meta = core?.metaItem?.ready
                                 if (meta != null) {
                                     Actions.playerNextVideo()
-                                    nav.replace(Screen.Details(meta.type, meta.id, nextVideo.id))
+                                    nav.replace(Screen.Details(meta.type, meta.id, nextVideo.id, continueFrom))
                                 }
                             }
                         }
                         ControlButton(Icons.Outlined.FastRewind) { seekBy(-SEEK_STEP_MS * 3) }
                         Spacer(Modifier.width(16.dp))
-                        ControlButton(Icons.Outlined.ClosedCaption) { panel = Panel.SUBTITLES }
-                        ControlButton(Icons.Outlined.Audiotrack) { panel = Panel.AUDIO }
-                        ControlButton(Icons.Outlined.Speed) { panel = Panel.SPEED }
+                        ControlButton(Icons.Outlined.ClosedCaption, Modifier.focusRequester(panelFocus.getValue(Panel.SUBTITLES))) { open(Panel.SUBTITLES) }
+                        ControlButton(Icons.Outlined.Audiotrack, Modifier.focusRequester(panelFocus.getValue(Panel.AUDIO))) { open(Panel.AUDIO) }
+                        ControlButton(Icons.Outlined.Speed, Modifier.focusRequester(panelFocus.getValue(Panel.SPEED))) { open(Panel.SPEED) }
                         ControlButton(Icons.Outlined.AspectRatio) {
                             resizeMode = when (resizeMode) {
                                 AspectRatioFrameLayout.RESIZE_MODE_FIT -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
@@ -404,12 +435,52 @@ fun PlayerScreen(screen: Screen.Play) {
         }
     }
 
-    LaunchedEffect(Unit) {
-        runCatching { playFocus.requestFocus() }.onFailure { runCatching { rootFocus.requestFocus() } }
+    LaunchedEffect(controlsVisible, panel) {
+        if (panel != Panel.NONE) return@LaunchedEffect
+        if (!controlsVisible) {
+            runCatching { rootFocus.requestFocus() }
+            return@LaunchedEffect
+        }
+        // The controls attach a frame or two after they become visible.
+        val target = when {
+            lastPanel != Panel.NONE -> panelFocus.getValue(lastPanel)
+            seekFocused -> seekFocus
+            else -> playFocus
+        }
+        lastPanel = Panel.NONE
+        repeat(10) {
+            if (runCatching { target.requestFocus() }.isSuccess) return@LaunchedEffect
+            delay(30)
+        }
     }
-    LaunchedEffect(controlsVisible) {
-        if (!controlsVisible) runCatching { rootFocus.requestFocus() }
+}
+
+/** Subtitle size and colours from the account's settings, as in the other Stremio apps. */
+private fun androidx.media3.ui.SubtitleView.applyProfileStyle() {
+    val settings = runCatching { StremioCore.ctx().profile.settings }.getOrNull() ?: return
+    // Stremio stores #RRGGBBAA; Android wants AARRGGBB.
+    fun color(value: String, default: Int): Int {
+        val hex = value.removePrefix("#")
+        return runCatching {
+            when (hex.length) {
+                8 -> (hex.substring(6) + hex.substring(0, 6)).toLong(16).toInt()
+                6 -> ("FF$hex").toLong(16).toInt()
+                else -> default
+            }
+        }.getOrDefault(default)
     }
+    setApplyEmbeddedFontSizes(false)
+    setStyle(
+        androidx.media3.ui.CaptionStyleCompat(
+            color(settings.subtitlesTextColor, android.graphics.Color.WHITE),
+            color(settings.subtitlesBackgroundColor, android.graphics.Color.TRANSPARENT),
+            android.graphics.Color.TRANSPARENT,
+            androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_OUTLINE,
+            color(settings.subtitlesOutlineColor, android.graphics.Color.BLACK),
+            if (settings.subtitlesBold) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT,
+        ),
+    )
+    setFractionalTextSize(androidx.media3.ui.SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * settings.subtitlesSize / 100f)
 }
 
 private fun hasSelected(tracks: Tracks, type: Int) = tracks.groups.any { it.type == type && it.isSelected }
@@ -422,7 +493,7 @@ private fun embeddedChoices(exo: ExoPlayer, tracks: Tracks, type: Int): List<Tra
             val label = format.label?.takeIf { it.isNotBlank() } ?: languageName(format.language)
             val detail = listOfNotNull(
                 format.language?.let { languageName(it) }?.takeIf { it != label },
-                format.sampleMimeType?.substringAfter('/')?.uppercase(),
+                if (type == C.TRACK_TYPE_AUDIO) codecName(format.sampleMimeType) else null,
                 format.channelCount.takeIf { it > 0 }?.let { "${it}ch" },
             ).joinToString(" · ").ifEmpty { null }
             add(TrackChoice(label, detail, group.isTrackSelected(index)) {
@@ -433,6 +504,16 @@ private fun embeddedChoices(exo: ExoPlayer, tracks: Tracks, type: Int): List<Tra
             })
         }
     }
+}
+
+private fun codecName(mimeType: String?): String? = when (mimeType) {
+    null -> null
+    MimeTypes.AUDIO_E_AC3, MimeTypes.AUDIO_E_AC3_JOC -> "Dolby Digital Plus"
+    MimeTypes.AUDIO_AC3 -> "Dolby Digital"
+    MimeTypes.AUDIO_TRUEHD -> "Dolby TrueHD"
+    MimeTypes.AUDIO_DTS, MimeTypes.AUDIO_DTS_HD, MimeTypes.AUDIO_DTS_EXPRESS -> "DTS"
+    MimeTypes.AUDIO_AAC -> "AAC"
+    else -> mimeType.substringAfter('/').uppercase()
 }
 
 private fun languageName(code: String?): String {
@@ -451,11 +532,11 @@ fun formatTime(ms: Long): String {
 }
 
 @Composable
-private fun SeekBar(position: Long, duration: Long, onSeek: (Long) -> Unit) {
+private fun SeekBar(position: Long, duration: Long, onSeek: (Long) -> Unit, modifier: Modifier = Modifier) {
     var focused by remember { mutableStateOf(false) }
     val fraction = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
     Box(
-        Modifier
+        modifier
             .fillMaxWidth()
             .height(24.dp)
             .onFocusChanged { focused = it.isFocused }

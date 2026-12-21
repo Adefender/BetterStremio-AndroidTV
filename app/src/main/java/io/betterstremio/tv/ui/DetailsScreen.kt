@@ -41,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -83,8 +84,10 @@ fun DetailsScreen(screen: Screen.Details) {
     val details by rememberCoreState(Field.META_DETAILS) { StremioCore.get(it, MetaDetails) }
 
     // The episode whose streams are shown (series), or null for the episode list.
-    var streamsFor by remember(screen) { mutableStateOf<String?>(null) }
-    LaunchedEffect(screen) { Actions.loadMetaDetails(screen.type, screen.id, null) }
+    var streamsFor by rememberSaveable { mutableStateOf(screen.videoId.takeIf { screen.continueFrom != null }) }
+    // The episode opened last, so Back from its streams returns to it.
+    var lastOpened by rememberSaveable { mutableStateOf(streamsFor) }
+    LaunchedEffect(screen) { Actions.loadMetaDetails(screen.type, screen.id, streamsFor) }
 
     val loaded = details?.takeIf { it.selected?.metaPath?.id == screen.id }
     val meta = loaded?.metaItem?.ready
@@ -97,6 +100,7 @@ fun DetailsScreen(screen: Screen.Details) {
     }
 
     if (meta == null) {
+        FocusHolder()
         val error = loaded?.metaItem?.error?.message
         CenteredMessage(if (error != null) "Couldn't load this title: $error" else "Loading…")
         return
@@ -127,6 +131,17 @@ fun DetailsScreen(screen: Screen.Details) {
         }
     }
 
+    // Next episode: play the stream from the same add-on and release group without asking.
+    var autoplayed by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(loaded.streams, streamsFor) {
+        val from = screen.continueFrom?.takeIf { it.bingeGroup != null && !autoplayed } ?: return@LaunchedEffect
+        if (streamsFor != screen.videoId || loaded.selected?.streamPath?.id != screen.videoId) return@LaunchedEffect
+        val source = loaded.streams.firstOrNull { it.request?.base == from.addon && it.ready != null } ?: return@LaunchedEffect
+        val stream = source.ready!!.streams.firstOrNull { it.behaviorHints.bingeGroup == from.bingeGroup } ?: return@LaunchedEffect
+        autoplayed = true
+        playStream(stream, source)
+    }
+
     Box(Modifier.fillMaxSize()) {
         PosterImage(meta.background ?: metahubBackground(meta.id), Modifier.fillMaxSize(), ContentScale.Crop)
         Box(
@@ -143,11 +158,11 @@ fun DetailsScreen(screen: Screen.Details) {
         Column(
             Modifier
                 .fillMaxSize()
-                .padding(start = 60.dp, top = 28.dp),
+                .padding(start = 48.dp, top = 28.dp),
         ) {
             val logo = meta.logo ?: metahubLogo(meta.id)
             if (logo != null) {
-                PosterImage(logo, Modifier.height(64.dp).width(260.dp), ContentScale.Fit)
+                PosterImage(logo, Modifier.height(64.dp).width(260.dp), ContentScale.Fit, placeholder = Color.Transparent)
                 Spacer(Modifier.height(14.dp))
             }
             Text("${meta.name}${meta.releaseInfo?.let { " ($it)" } ?: ""}", style = Type.rowTitle.copy(fontSize = androidx.compose.ui.unit.TextUnit(22f, androidx.compose.ui.unit.TextUnitType.Sp)))
@@ -176,10 +191,11 @@ fun DetailsScreen(screen: Screen.Details) {
                     season = season,
                     onSeason = { season = it },
                     videos = videos.filter { (it.seriesInfo?.season?.toInt() ?: 0) == season },
-                    initial = startVideo,
+                    initial = videos.firstOrNull { it.id == lastOpened } ?: startVideo,
                     onFocused = { focusedVideo = it },
                     onOpen = { video ->
                         streamsFor = video.id
+                        lastOpened = video.id
                         Actions.loadMetaDetails(meta.type, meta.id, video.id)
                     },
                 )
@@ -248,12 +264,14 @@ private fun EpisodesSection(
     }
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = videos.indexOfFirst { it.id == initial?.id }.coerceAtLeast(0))
     val firstFocus = remember { FocusRequester() }
+    // The episode focus goes to first: the one to resume, or this season's first.
+    val entryId = (videos.firstOrNull { it.id == initial?.id } ?: videos.firstOrNull())?.id
     val density = LocalDensity.current
-    CompositionLocalProvider(LocalBringIntoViewSpec provides remember { StartAlignedBringIntoView(with(density) { 0.dp.toPx() }) }) {
+    CompositionLocalProvider(LocalBringIntoViewSpec provides remember { StartAlignedBringIntoView(with(density) { 8.dp.toPx() }) }) {
         LazyRow(
             state = listState,
             modifier = Modifier.focusRestorer(firstFocus),
-            contentPadding = PaddingValues(end = 60.dp, top = 8.dp, bottom = 8.dp),
+            contentPadding = PaddingValues(start = 8.dp, end = 60.dp, top = 8.dp, bottom = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             items(videos, key = { it.id }) { video ->
@@ -261,7 +279,7 @@ private fun EpisodesSection(
                     video,
                     onClick = { onOpen(video) },
                     onFocused = { onFocused(video) },
-                    modifier = if (video.id == initial?.id || (initial == null && video == videos.first())) Modifier.focusRequester(firstFocus) else Modifier,
+                    modifier = if (video.id == entryId) Modifier.focusRequester(firstFocus) else Modifier,
                 )
             }
         }
@@ -284,17 +302,14 @@ private fun EpisodeCard(video: Video, onClick: () -> Unit, onFocused: () -> Unit
         colors = ClickableSurfaceDefaults.colors(containerColor = Palette.surface, focusedContainerColor = Palette.surface),
     ) {
         Box(Modifier.fillMaxSize()) {
-            val thumb = video.thumbnail?.takeIf { it.isNotBlank() }
-            if (thumb != null) {
-                PosterImage(thumb, Modifier.fillMaxSize())
-            } else {
-                Icon(
-                    if (upcoming) Icons.Outlined.HourglassEmpty else Icons.Filled.PlayArrow,
-                    null,
-                    tint = Palette.textFaint,
-                    modifier = Modifier.align(Alignment.Center).size(40.dp),
-                )
-            }
+            // Under the thumbnail, for episodes without one (or whose image is missing).
+            Icon(
+                if (upcoming) Icons.Outlined.HourglassEmpty else Icons.Filled.PlayArrow,
+                null,
+                tint = Palette.textFaint,
+                modifier = Modifier.align(Alignment.Center).size(40.dp),
+            )
+            PosterImage(video.thumbnail, Modifier.fillMaxSize(), placeholder = Color.Transparent)
             Row(
                 Modifier
                     .align(Alignment.TopEnd)
@@ -310,7 +325,8 @@ private fun EpisodeCard(video: Video, onClick: () -> Unit, onFocused: () -> Unit
                 }
                 Text(video.seriesInfo?.let { "E${it.episode}" } ?: "", style = Type.label)
             }
-            video.progress?.toFloat()?.takeIf { it > 0f && it < 1f }?.let { progress ->
+            // The core gives percent.
+            video.progress?.let { it.toFloat() / 100f }?.takeIf { it > 0f && it < 1f }?.let { progress ->
                 Box(
                     Modifier
                         .align(Alignment.BottomCenter)
@@ -339,6 +355,7 @@ private fun StreamsSection(sources: List<LoadableStreams>, onPlay: (Stream, Load
     val entries = (if (selectedSource in ready.indices) listOf(ready[selectedSource]) else ready)
         .flatMap { source -> source.ready!!.streams.map { it to source } }
     if (entries.isEmpty()) {
+        if (loading) FocusHolder()
         Text(
             if (loading) "Looking for streams…" else "No streams found. Install add-ons that provide streams for this title.",
             style = Type.body.copy(color = Palette.textDim),
@@ -348,10 +365,10 @@ private fun StreamsSection(sources: List<LoadableStreams>, onPlay: (Stream, Load
     }
     val firstFocus = remember { FocusRequester() }
     val density = LocalDensity.current
-    CompositionLocalProvider(LocalBringIntoViewSpec provides remember { StartAlignedBringIntoView(with(density) { 0.dp.toPx() }) }) {
+    CompositionLocalProvider(LocalBringIntoViewSpec provides remember { StartAlignedBringIntoView(with(density) { 8.dp.toPx() }) }) {
         LazyRow(
             modifier = Modifier.focusRestorer(firstFocus),
-            contentPadding = PaddingValues(end = 60.dp, top = 8.dp, bottom = 8.dp),
+            contentPadding = PaddingValues(start = 8.dp, end = 60.dp, top = 8.dp, bottom = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             items(entries.size) { index ->

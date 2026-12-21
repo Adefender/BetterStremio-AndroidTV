@@ -15,6 +15,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -33,8 +34,10 @@ import io.betterstremio.tv.ui.MainScreen
 import io.betterstremio.tv.ui.Navigator
 import io.betterstremio.tv.ui.Palette
 import io.betterstremio.tv.ui.PlayerScreen
+import io.betterstremio.tv.ui.RailScaffold
 import io.betterstremio.tv.ui.Screen
 import io.betterstremio.tv.ui.Tab
+import kotlin.concurrent.thread
 
 /** The native TV app: Stremio's core with a Compose for TV interface. */
 class MainActivity : ComponentActivity() {
@@ -53,6 +56,16 @@ class MainActivity : ComponentActivity() {
                     ) { App(navigator) }
                 }
             }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // The other app's server may have stopped while this app was in the background.
+        thread(name = "server-check") {
+            if (!StremioCore.ready.value) return@thread
+            (application as BetterStremioApp).ensureStreamingServer()
+            Actions.reloadStreamingServer()
         }
     }
 
@@ -101,10 +114,19 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        when (val screen = navigator.current) {
-            is Screen.Main -> MainScreen(screen.tab)
-            is Screen.Details -> DetailsScreen(screen)
-            is Screen.Play -> PlayerScreen(screen)
+        // Each screen keeps its scroll position and focus while other screens are on top of it.
+        val stateHolder = rememberSaveableStateHolder()
+        val screen = navigator.current
+        val key = when (screen) {
+            is Screen.Main -> "main:${screen.tab}"
+            else -> "${navigator.stack.lastIndex}:$screen"
+        }
+        stateHolder.SaveableStateProvider(key) {
+            when (screen) {
+                is Screen.Main -> MainScreen(screen.tab)
+                is Screen.Details -> RailScaffold(null) { DetailsScreen(screen) }
+                is Screen.Play -> PlayerScreen(screen)
+            }
         }
     }
 }

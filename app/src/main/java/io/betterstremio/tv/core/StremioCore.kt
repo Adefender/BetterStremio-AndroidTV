@@ -90,13 +90,19 @@ object StremioCore {
 
 /** State of one core model, read again whenever the core reports a change. */
 @Composable
-fun <T : Message> rememberCoreState(field: Field, read: (Field) -> T): State<T?> {
+fun <T : Message> rememberCoreState(field: Field, keep: Boolean = false, read: (Field) -> T): State<T?> {
     val version by StremioCore.version(field).collectAsState()
     val ready by StremioCore.ready.collectAsState()
-    return produceState<T?>(initialValue = null, version, ready) {
-        if (ready) value = withContext(Dispatchers.Default) { read(field) }
+    @Suppress("UNCHECKED_CAST")
+    return produceState(initialValue = if (keep) lastStates[field] as T? else null, version, ready) {
+        if (!ready) return@produceState
+        value = withContext(Dispatchers.Default) { read(field) }
+        if (keep) lastStates[field] = value as Any
     }
 }
+
+/** The last value of the states read with keep, so a page is complete at once when Back returns to it. */
+private val lastStates = java.util.concurrent.ConcurrentHashMap<Field, Any>()
 
 /** The core's key-value storage, as one file per key. */
 private class FileStorage(private val dir: File) : Storage {

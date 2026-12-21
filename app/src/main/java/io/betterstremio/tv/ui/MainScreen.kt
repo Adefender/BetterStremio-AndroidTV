@@ -1,6 +1,7 @@
 package io.betterstremio.tv.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,21 +25,21 @@ import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.DrawerValue
 import androidx.tv.material3.Icon
 import androidx.tv.material3.ModalNavigationDrawer
-import androidx.tv.material3.NavigationDrawerItem
-import androidx.tv.material3.NavigationDrawerItemDefaults
+import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import androidx.tv.material3.rememberDrawerState
 
@@ -56,11 +57,25 @@ private val TABS = listOf(
 
 /** The side rail and the page of the selected tab. */
 @Composable
-fun MainScreen(tab: Tab) {
+fun MainScreen(tab: Tab) = RailScaffold(tab) {
+    when (tab) {
+        Tab.HOME -> HomeScreen()
+        Tab.SEARCH -> SearchScreen()
+        Tab.DISCOVER -> DiscoverScreen()
+        Tab.LIBRARY -> LibraryScreen()
+        Tab.CALENDAR -> CalendarScreen()
+        Tab.ADDONS -> AddonsScreen()
+        Tab.SETTINGS -> SettingsScreen()
+    }
+}
+
+/** The side rail next to [content]; [tab] is highlighted (null on pages outside the tabs). */
+@Composable
+fun RailScaffold(tab: Tab?, content: @Composable () -> Unit) {
     val nav = navigator()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
-    val stateHolder = rememberSaveableStateHolder()
     val contentFocus = remember { FocusRequester() }
+    val entryFocus = remember { FocusRequester() }
 
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -69,7 +84,10 @@ fun MainScreen(tab: Tab) {
             Column(
                 Modifier
                     .fillMaxHeight()
-                    .background(if (value == DrawerValue.Open) Palette.background.copy(alpha = 0.0f) else Palette.background)
+                    .background(if (tab == null && value != DrawerValue.Open) Color.Transparent else Palette.background)
+                    // Entering the rail lands on the current page's item.
+                    .focusProperties { onEnter = { entryFocus.requestFocus() } }
+                    .focusGroup()
                     .padding(horizontal = 10.dp, vertical = 16.dp),
             ) {
                 Row(Modifier.padding(start = 6.dp, bottom = 22.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -80,25 +98,17 @@ fun MainScreen(tab: Tab) {
                     }
                 }
                 TABS.forEach { entry ->
-                    NavigationDrawerItem(
-                        selected = entry.tab == tab,
+                    RailItem(
+                        entry,
+                        current = entry.tab == tab,
+                        open = value == DrawerValue.Open,
+                        modifier = if (entry.tab == (tab ?: Tab.HOME)) Modifier.focusRequester(entryFocus) else Modifier,
                         onClick = {
                             if (entry.tab != tab) nav.openTab(entry.tab)
                             drawerState.setValue(DrawerValue.Closed)
                             runCatching { contentFocus.requestFocus() }
                         },
-                        leadingContent = {
-                            Icon(entry.icon, contentDescription = null, tint = if (entry.tab == tab && value != DrawerValue.Open) Palette.accent else Color.Unspecified)
-                        },
-                        colors = NavigationDrawerItemDefaults.colors(
-                            selectedContainerColor = Color(0x33FFFFFF),
-                            focusedContainerColor = Color(0xFFE8E6F0),
-                            focusedContentColor = Color.Black,
-                            pressedContainerColor = Color.White,
-                            selectedContentColor = Palette.text,
-                        ),
-                        modifier = Modifier.padding(vertical = 3.dp),
-                    ) { Text(entry.label) }
+                    )
                 }
             }
         },
@@ -109,20 +119,37 @@ fun MainScreen(tab: Tab) {
                 .padding(start = 72.dp)
                 .focusRequester(contentFocus),
         ) {
-            stateHolder.SaveableStateProvider(tab.name) {
-                when (tab) {
-                    Tab.HOME -> HomeScreen()
-                    Tab.SEARCH -> SearchScreen()
-                    Tab.DISCOVER -> DiscoverScreen()
-                    Tab.LIBRARY -> LibraryScreen()
-                    Tab.CALENDAR -> CalendarScreen()
-                    Tab.ADDONS -> AddonsScreen()
-                    Tab.SETTINGS -> SettingsScreen()
-                }
+            content()
+        }
+    }
+    LaunchedEffect(tab) { if (tab != null) runCatching { contentFocus.requestFocus() } }
+}
+
+@Composable
+private fun RailItem(entry: TabEntry, current: Boolean, open: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier
+            .padding(vertical = 5.dp)
+            .height(44.dp)
+            .width(if (open) 165.dp else 50.dp),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = Color.Transparent,
+            contentColor = if (current) Palette.accentSoft else Palette.text,
+            focusedContainerColor = Color(0xFFE8E6F0),
+            focusedContentColor = Color.Black,
+        ),
+    ) {
+        Row(Modifier.fillMaxHeight().padding(start = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(entry.icon, contentDescription = entry.label, modifier = Modifier.size(24.dp))
+            if (open) {
+                Spacer(Modifier.width(14.dp))
+                Text(entry.label, style = Type.label.copy(color = Color.Unspecified), maxLines = 1)
             }
         }
     }
-    LaunchedEffect(tab) { runCatching { contentFocus.requestFocus() } }
 }
 
 @Composable

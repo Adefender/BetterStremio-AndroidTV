@@ -91,6 +91,7 @@ fun LibraryScreen() {
     var searching by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf<String?>(null) }
 
+    val focusMemory = rememberFocusMemory()
     var items by remember { mutableStateOf<List<LibItem>?>(null) }
     var notifications by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     LaunchedEffect(libraryVersion) {
@@ -125,6 +126,7 @@ fun LibraryScreen() {
             )
     }
 
+    focusMemory.Restore(shown.isNotEmpty())
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().padding(start = 48.dp, top = 28.dp)) {
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -159,7 +161,10 @@ fun LibraryScreen() {
                             newVideos = notifications[item.id] ?: 0,
                             videoId = item.videoId,
                         )
-                        TileCard(tile, 126.dp, RowShape.POSTER, onClick = { nav.push(Screen.Details(item.type, item.id, item.videoId)) }, showTitle = true)
+                        TileCard(
+                            tile, 126.dp, RowShape.POSTER, onClick = { nav.push(Screen.Details(item.type, item.id, item.videoId)) }, showTitle = true,
+                            modifier = Modifier.focusMemory(focusMemory, item.id, item == shown.first()),
+                        )
                     }
                 }
             }

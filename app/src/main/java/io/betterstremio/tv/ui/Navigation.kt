@@ -11,7 +11,17 @@ enum class Tab { SEARCH, HOME, DISCOVER, LIBRARY, CALENDAR, ADDONS, SETTINGS }
 
 sealed interface Screen {
     data class Main(val tab: Tab = Tab.HOME) : Screen
-    data class Details(val type: String, val id: String, val videoId: String? = null) : Screen
+    data class Details(
+        val type: String,
+        val id: String,
+        val videoId: String? = null,
+        /** Set when moving on to the next episode: open its streams and play the matching one. */
+        val continueFrom: ContinueFrom? = null,
+    ) : Screen
+
+    /** The add-on and binge group of the stream that was playing. */
+    data class ContinueFrom(val addon: String?, val bingeGroup: String?)
+
     data class Play(
         val stream: Stream,
         val streamRequest: ResourceRequest?,

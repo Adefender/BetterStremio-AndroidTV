@@ -23,13 +23,16 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -59,8 +62,8 @@ private data class RowContent(val tiles: List<Tile>?, val failed: Boolean)
 @Composable
 fun HomeScreen() {
     val nav = navigator()
-    val board by rememberCoreState(Field.BOARD) { StremioCore.get(it, CatalogsWithExtra) }
-    val continueWatching by rememberCoreState(Field.CONTINUE_WATCHING_PREVIEW) { StremioCore.get(it, ContinueWatchingPreview) }
+    val board by rememberCoreState(Field.BOARD, keep = true) { StremioCore.get(it, CatalogsWithExtra) }
+    val continueWatching by rememberCoreState(Field.CONTINUE_WATCHING_PREVIEW, keep = true) { StremioCore.get(it, ContinueWatchingPreview) }
     val prefs by AccountSync.prefs.collectAsState()
 
     LaunchedEffect(Unit) { Actions.loadBoard() }
@@ -88,10 +91,76 @@ fun HomeScreen() {
         CalendarSources.sync(rows.filterIsInstance<HomeRowSpec.Catalog>().filter { it.inCalendar }.map { it.key }, loaded)
     }
 
-    var focused by remember { mutableStateOf<Tile?>(null) }
+    val focusMemory = rememberFocusMemory()
+    // Only Hero reads this, so moving focus doesn't recompose the rows.
+    val focused = remember { mutableStateOf<Tile?>(null) }
+    val onFocused = remember { { tile: Tile -> focused.value = tile } }
+
+    val firstRowLoaded = rows.firstOrNull()?.let { first ->
+        when (first) {
+            is HomeRowSpec.ContinueWatching -> cwItems.isNotEmpty()
+            is HomeRowSpec.Catalog -> catalogs.getOrNull(first.boardIndex)?.pages?.firstOrNull()?.ready != null
+        }
+    } == true
+    // Until the first key press, stay on the first card while synced rows arrive and reorder.
+    val listState = rememberLazyListState()
+    var moved by rememberSaveable { mutableStateOf(false) }
+    val firstRowKey = rows.firstOrNull()?.key
+    LaunchedEffect(firstRowKey) {
+        if (!moved) {
+            focusMemory.reset()
+            listState.scrollToItem(0)
+        }
+    }
+    var restoreKey by remember { mutableStateOf(firstRowKey) }
+    if (!moved) restoreKey = firstRowKey
+    focusMemory.Restore(firstRowLoaded, restoreKey, onMissing = { listState.scrollToItem(0) })
+
+    val open: (Tile) -> Unit = remember(nav) { { tile -> nav.push(Screen.Details(tile.type, tile.id, tile.videoId)) } }
+
+    Box(Modifier.fillMaxSize().onPreviewKeyEvent { moved = true; false }) {
+        Hero(focused)
+
+        if (board == null) {
+            CenteredMessage("Loading…")
+        } else if (rows.isEmpty()) {
+            CenteredMessage("No catalogs yet. Install add-ons with catalogs, or check your connection.")
+        }
+
+        val density = LocalDensity.current
+        // The focused row's cards line up under the hero, with the row title above them.
+        CompositionLocalProvider(LocalBringIntoViewSpec provides remember { StartAlignedBringIntoView(with(density) { 46.dp.toPx() }) }) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = 196.dp),
+                contentPadding = PaddingValues(bottom = 260.dp),
+            ) {
+                itemsIndexed(rows, key = { _, row -> row.key }) { _, row ->
+                    val content = when (row) {
+                        is HomeRowSpec.ContinueWatching -> remember(cwItems) { RowContent(cwItems.map { it.toTile().copy(watched = false) }, false) }
+                        is HomeRowSpec.Catalog -> {
+                            val pages = catalogs.getOrNull(row.boardIndex)?.pages.orEmpty()
+                            LaunchedEffect(row.boardIndex, pages.firstOrNull()?.content == null) {
+                                if (pages.firstOrNull()?.content == null) Actions.loadBoardRange(row.boardIndex, row.boardIndex)
+                            }
+                            remember(pages) { pageContent(pages) }
+                        }
+                    }
+                    HomeRow(row, content, onFocused = onFocused, onOpen = open, focusMemory = focusMemory, isFirstRow = row == rows.firstOrNull())
+                }
+            }
+        }
+    }
+}
+
+/** The focused title's details over its backdrop. */
+@Composable
+private fun Hero(focusedTile: State<Tile?>) {
     var hero by remember { mutableStateOf<Tile?>(null) }
-    LaunchedEffect(focused) {
-        val tile = focused ?: return@LaunchedEffect
+    LaunchedEffect(focusedTile.value) {
+        val tile = focusedTile.value ?: return@LaunchedEffect
         delay(250)
         hero = tile
         if (tile.description == null) {
@@ -111,48 +180,15 @@ fun HomeScreen() {
         }
     }
 
-    val open: (Tile) -> Unit = { tile -> nav.push(Screen.Details(tile.type, tile.id, tile.videoId)) }
-
     Box(Modifier.fillMaxSize()) {
         Backdrop(
             hero?.background,
             Modifier
                 .fillMaxWidth()
                 .fillMaxHeight(0.62f),
+            fallback = hero?.poster,
         )
         HeroInfo(hero, Modifier.padding(start = 48.dp, top = 28.dp, end = 400.dp))
-
-        if (board == null) {
-            CenteredMessage("Loading…")
-        } else if (rows.isEmpty()) {
-            CenteredMessage("No catalogs yet. Install add-ons with catalogs, or check your connection.")
-        }
-
-        val listState = rememberLazyListState()
-        val density = LocalDensity.current
-        CompositionLocalProvider(LocalBringIntoViewSpec provides remember { StartAlignedBringIntoView(with(density) { 0.dp.toPx() }) }) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(top = 212.dp),
-                contentPadding = PaddingValues(bottom = 260.dp),
-            ) {
-                itemsIndexed(rows, key = { _, row -> row.key }) { _, row ->
-                    val content = when (row) {
-                        is HomeRowSpec.ContinueWatching -> RowContent(cwItems.map { it.toTile() }, false)
-                        is HomeRowSpec.Catalog -> {
-                            val pages = catalogs.getOrNull(row.boardIndex)?.pages.orEmpty()
-                            LaunchedEffect(row.boardIndex, pages.firstOrNull()?.content == null) {
-                                if (pages.firstOrNull()?.content == null) Actions.loadBoardRange(row.boardIndex, row.boardIndex)
-                            }
-                            pageContent(pages)
-                        }
-                    }
-                    HomeRow(row, content, onFocused = { focused = it }, onOpen = open)
-                }
-            }
-        }
     }
 }
 
@@ -164,7 +200,14 @@ private fun pageContent(pages: List<LoadablePage>): RowContent {
 }
 
 @Composable
-private fun HomeRow(row: HomeRowSpec, content: RowContent, onFocused: (Tile) -> Unit, onOpen: (Tile) -> Unit) {
+private fun HomeRow(
+    row: HomeRowSpec,
+    content: RowContent,
+    onFocused: (Tile) -> Unit,
+    onOpen: (Tile) -> Unit,
+    focusMemory: FocusMemory,
+    isFirstRow: Boolean,
+) {
     val layout = row.layout
     if (content.failed) return
     val tiles = content.tiles
@@ -184,7 +227,10 @@ private fun HomeRow(row: HomeRowSpec, content: RowContent, onFocused: (Tile) -> 
                 tiles.take(perLine * layout.lines).chunked(perLine).forEach { line ->
                     Row(Modifier.padding(start = 48.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         line.forEach { tile ->
-                            TileCard(tile, width, shape, onClick = { onOpen(tile) }, onFocused = { onFocused(tile) })
+                            TileCard(
+                                tile, width, shape, onClick = { onOpen(tile) }, onFocused = { onFocused(tile) },
+                                modifier = Modifier.focusMemory(focusMemory, "${row.key}|${tile.id}", isFirstRow && tile == tiles.first()),
+                            )
                         }
                     }
                 }
@@ -198,7 +244,10 @@ private fun HomeRow(row: HomeRowSpec, content: RowContent, onFocused: (Tile) -> 
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     items(tiles, key = { it.id }) { tile ->
-                        TileCard(tile, width, shape, onClick = { onOpen(tile) }, onFocused = { onFocused(tile) })
+                        TileCard(
+                            tile, width, shape, onClick = { onOpen(tile) }, onFocused = { onFocused(tile) },
+                            modifier = Modifier.focusMemory(focusMemory, "${row.key}|${tile.id}", isFirstRow && tile == tiles.first()),
+                        )
                     }
                 }
             }

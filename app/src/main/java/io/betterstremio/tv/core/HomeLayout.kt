@@ -24,6 +24,8 @@ data class HomeLayoutState(
     val catalogs: Map<String, RowConfig> = emptyMap(),
     val layouts: Map<String, RowLayout> = emptyMap(),
     val calendarRows: List<String> = emptyList(),
+    /** Whether Spotlight shows Continue Watching rather than add-on catalogs. */
+    val spotlightContinueWatching: Boolean = false,
 ) {
     fun layoutFor(key: String) = layouts[key] ?: RowLayout()
 
@@ -46,6 +48,7 @@ data class HomeLayoutState(
                     } ?: emptyMap(),
                     calendarRows = json.optJSONArray("calendarRows")?.let { a -> (0 until a.length()).mapNotNull { a.opt(it) as? String } }
                         ?: emptyList(),
+                    spotlightContinueWatching = json.optString("spotlightSource") == "continue-watching",
                 )
             }.getOrDefault(HomeLayoutState())
         }
@@ -145,7 +148,8 @@ object HomeRows {
                             title = config?.title ?: continueWatchingTitle,
                             layout = layout.layoutFor(HomeLayoutState.CONTINUE_WATCHING_KEY),
                         ),
-                        hidden = config?.hidden == true,
+                        // On the web a hidden row can still show in Spotlight, which the TV doesn't have.
+                        hidden = config?.hidden == true && !layout.spotlightContinueWatching,
                         position = 0,
                     ),
                 )
@@ -153,7 +157,12 @@ object HomeRows {
         }
 
         val defaultOrder = placeBuiltins(catalogRows.map { it.key }, builtinRows.map { it.key }, layout.order)
-        val order = if (synced) defaultOrder else applySavedOrder(defaultOrder, layout.order)
+        val order = (if (synced) defaultOrder else applySavedOrder(defaultOrder, layout.order))
+            .let { keys ->
+                // Standing in for Spotlight, it goes where Spotlight is: on top.
+                val key = HomeLayoutState.CONTINUE_WATCHING_KEY
+                if (layout.spotlightContinueWatching && layout.builtins["continue-watching"]?.hidden == true && key in keys) listOf(key) + (keys - key) else keys
+            }
         val byKey = (catalogRows + builtinRows).associateBy { it.key }
         return order.mapNotNull { byKey[it] }.filter { !it.hidden }.mapNotNull { it.spec }
     }

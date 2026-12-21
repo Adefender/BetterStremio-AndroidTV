@@ -75,7 +75,9 @@ fun CalendarScreen() {
         mutableStateOf(calendarPrefs(context).getString(TAB_KEY, null) ?: prefs.betterStremio[TAB_KEY]?.takeIf { v -> CAL_TABS.any { it.first == v } } ?: "month")
     }
     var result by remember { mutableStateOf<CalendarResult?>(null) }
-    LaunchedEffect(libraryStamp) { result = CalendarData.load(context) }
+    LaunchedEffect(libraryStamp) {
+        result = CalendarData.load(context)
+    }
     var dayOpen by remember { mutableStateOf<LocalDate?>(null) }
     val nav = navigator()
     val openEpisode: (Episode) -> Unit = { nav.push(Screen.Details(it.type, it.showId, it.videoId)) }

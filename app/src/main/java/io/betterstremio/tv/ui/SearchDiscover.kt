@@ -70,7 +70,7 @@ fun SearchScreen() {
     var query by rememberSaveable { mutableStateOf("") }
     var typing by remember { mutableStateOf(false) }
     var history by remember { mutableStateOf(readHistory(context)) }
-    val search by rememberCoreState(Field.SEARCH) { StremioCore.get(it, CatalogsWithExtra) }
+    val search by rememberCoreState(Field.SEARCH, keep = true) { StremioCore.get(it, CatalogsWithExtra) }
     val boxFocus = remember { FocusRequester() }
 
     fun run(text: String) {
@@ -150,8 +150,9 @@ fun SearchScreen() {
 @Composable
 fun DiscoverScreen() {
     val nav = navigator()
-    val discover by rememberCoreState(Field.DISCOVER) { StremioCore.get(it, CatalogWithFilters) }
+    val discover by rememberCoreState(Field.DISCOVER, keep = true) { StremioCore.get(it, CatalogWithFilters) }
     var menu by remember { mutableStateOf<String?>(null) }
+    val focusMemory = rememberFocusMemory()
     LaunchedEffect(Unit) {
         if (StremioCore.get(Field.DISCOVER, CatalogWithFilters).selected == null) Actions.loadDiscover(Actions.DEFAULT_DISCOVER)
     }
@@ -162,6 +163,7 @@ fun DiscoverScreen() {
     val extra = selectable?.extra.orEmpty().firstOrNull { it.name == "genre" } ?: selectable?.extra.orEmpty().firstOrNull { it.name != "skip" && it.name != "search" }
     val items = discover?.catalog?.pages.orEmpty().flatMap { it.ready?.metaItems.orEmpty() }.map { it.toTile() }
     val loading = discover?.catalog?.pages?.lastOrNull()?.loading != null
+    focusMemory.Restore(items.isNotEmpty())
 
     Column(Modifier.fillMaxSize().padding(start = 48.dp, top = 24.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -188,7 +190,10 @@ fun DiscoverScreen() {
                     if (index >= items.size - 12 && selectable?.nextPage != null && !loading) {
                         LaunchedEffect(items.size) { Actions.discoverNextPage() }
                     }
-                    TileCard(tile, 126.dp, RowShape.AUTO, onClick = { nav.push(Screen.Details(tile.type, tile.id)) }, showTitle = true)
+                    TileCard(
+                        tile, 126.dp, RowShape.AUTO, onClick = { nav.push(Screen.Details(tile.type, tile.id)) }, showTitle = true,
+                        modifier = Modifier.focusMemory(focusMemory, "$index:${tile.id}", index == 0),
+                    )
                 }
             }
         }
