@@ -9,5 +9,5 @@ $env:JAVA_HOME = (Get-ChildItem "$dev\jdk-17*" -Directory | Select-Object -First
 $env:GRADLE_USER_HOME = "$dev\gradle-home"
 $env:ANDROID_HOME = "$dev\sdk"
 Set-Location (Split-Path $PSScriptRoot -Parent)
-& .\gradlew.bat assembleDebug --console=plain
+& .\gradlew.bat $(if ($args.Count -gt 0) { $args } else { "assembleDebug" }) --console=plain
 exit $LASTEXITCODE

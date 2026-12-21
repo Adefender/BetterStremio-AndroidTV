@@ -1,0 +1,54 @@
+package io.betterstremio.tv.ui
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.staticCompositionLocalOf
+import com.stremio.core.types.addon.ResourcePath
+import com.stremio.core.types.addon.ResourceRequest
+import com.stremio.core.types.resource.Stream
+
+enum class Tab { SEARCH, HOME, DISCOVER, LIBRARY, CALENDAR, ADDONS, SETTINGS }
+
+sealed interface Screen {
+    data class Main(val tab: Tab = Tab.HOME) : Screen
+    data class Details(val type: String, val id: String, val videoId: String? = null) : Screen
+    data class Play(
+        val stream: Stream,
+        val streamRequest: ResourceRequest?,
+        val metaRequest: ResourceRequest?,
+        val subtitlesPath: ResourcePath?,
+        val title: String,
+        /** Where to continue from, in ms (from the library), or 0. */
+        val startAt: Long = 0,
+    ) : Screen
+}
+
+class Navigator {
+    val stack = mutableStateListOf<Screen>(Screen.Main())
+    val current: Screen get() = stack.last()
+
+    fun push(screen: Screen) {
+        stack.add(screen)
+    }
+
+    /** Replaces the top screen (e.g. the player going to the next episode). */
+    fun replace(screen: Screen) {
+        stack[stack.lastIndex] = screen
+    }
+
+    fun pop(): Boolean {
+        if (stack.size <= 1) return false
+        stack.removeAt(stack.lastIndex)
+        return true
+    }
+
+    fun openTab(tab: Tab) {
+        stack.clear()
+        stack.add(Screen.Main(tab))
+    }
+}
+
+val LocalNavigator = staticCompositionLocalOf<Navigator> { error("No navigator") }
+
+@Composable
+fun navigator(): Navigator = LocalNavigator.current

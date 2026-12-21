@@ -10,6 +10,8 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // Stremio's core (stremio-core-kotlin) is published on JitPack.
+        maven("https://jitpack.io")
     }
 }
 rootProject.name = "BetterStremioTV"

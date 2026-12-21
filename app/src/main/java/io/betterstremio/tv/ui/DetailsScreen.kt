@@ -1,0 +1,447 @@
+package io.betterstremio.tv.ui
+
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.BookmarkAdd
+import androidx.compose.material.icons.outlined.BookmarkRemove
+import androidx.compose.material.icons.outlined.HourglassEmpty
+import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Border
+import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.Icon
+import androidx.tv.material3.Surface
+import androidx.tv.material3.Text
+import com.stremio.core.Field
+import com.stremio.core.models.LoadableStreams
+import com.stremio.core.models.MetaDetails
+import com.stremio.core.types.addon.ResourcePath
+import com.stremio.core.types.resource.MetaItem
+import com.stremio.core.types.resource.MetaItemPreview
+import com.stremio.core.types.resource.Stream
+import com.stremio.core.types.resource.Video
+import io.betterstremio.tv.core.Actions
+import io.betterstremio.tv.core.StremioCore
+import io.betterstremio.tv.core.rememberCoreState
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+@Composable
+fun DetailsScreen(screen: Screen.Details) {
+    val nav = navigator()
+    val context = LocalContext.current
+    val details by rememberCoreState(Field.META_DETAILS) { StremioCore.get(it, MetaDetails) }
+
+    // The episode whose streams are shown (series), or null for the episode list.
+    var streamsFor by remember(screen) { mutableStateOf<String?>(null) }
+    LaunchedEffect(screen) { Actions.loadMetaDetails(screen.type, screen.id, null) }
+
+    val loaded = details?.takeIf { it.selected?.metaPath?.id == screen.id }
+    val meta = loaded?.metaItem?.ready
+    val isSeries = meta != null && meta.videos.size > 1 || screen.type == "series"
+    val showStreams = !isSeries || streamsFor != null
+
+    BackHandler(enabled = isSeries && streamsFor != null) {
+        streamsFor = null
+        Actions.loadMetaDetails(screen.type, screen.id, null)
+    }
+
+    if (meta == null) {
+        val error = loaded?.metaItem?.error?.message
+        CenteredMessage(if (error != null) "Couldn't load this title: $error" else "Loading…")
+        return
+    }
+
+    val videos = remember(meta) { meta.videos.sortedWith(compareBy({ it.seriesInfo?.season ?: 0L }, { it.seriesInfo?.episode ?: 0L })) }
+    val seasons = remember(videos) { videos.mapNotNull { it.seriesInfo?.season?.toInt() }.distinct().sortedWith(compareBy { if (it == 0) Int.MAX_VALUE else it }) }
+    val startVideo = remember(meta, screen.videoId) {
+        videos.firstOrNull { it.id == screen.videoId } ?: videos.firstOrNull { it.currentVideo } ?: videos.firstOrNull { (it.seriesInfo?.season ?: 0L) > 0L }
+    }
+    var season by remember(meta.id) { mutableIntStateOf(startVideo?.seriesInfo?.season?.toInt() ?: seasons.firstOrNull() ?: 1) }
+    var focusedVideo by remember(meta.id) { mutableStateOf(startVideo) }
+    val selectedVideo = videos.firstOrNull { it.id == streamsFor }
+
+    val playStream: (Stream, LoadableStreams) -> Unit = { stream, source ->
+        val videoId = streamsFor ?: meta.behaviorHints?.defaultVideoId ?: meta.id
+        when {
+            stream.externalUrl() != null -> openExternal(context, stream.externalUrl()!!)
+            else -> nav.push(
+                Screen.Play(
+                    stream = stream,
+                    streamRequest = source.request,
+                    metaRequest = loaded.metaItem?.request,
+                    subtitlesPath = ResourcePath(resource = "subtitles", type = meta.type, id = videoId, extra = emptyList()),
+                    title = selectedVideo?.let { episodeTitle(meta, it) } ?: meta.name,
+                ),
+            )
+        }
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        PosterImage(meta.background ?: metahubBackground(meta.id), Modifier.fillMaxSize(), ContentScale.Crop)
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Brush.horizontalGradient(0f to Palette.background.copy(alpha = 0.92f), 0.55f to Palette.background.copy(alpha = 0.55f), 1f to Palette.background.copy(alpha = 0.25f))),
+        )
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to Palette.background.copy(alpha = 0.9f))),
+        )
+
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(start = 60.dp, top = 28.dp),
+        ) {
+            val logo = meta.logo ?: metahubLogo(meta.id)
+            if (logo != null) {
+                PosterImage(logo, Modifier.height(64.dp).width(260.dp), ContentScale.Fit)
+                Spacer(Modifier.height(14.dp))
+            }
+            Text("${meta.name}${meta.releaseInfo?.let { " ($it)" } ?: ""}", style = Type.rowTitle.copy(fontSize = androidx.compose.ui.unit.TextUnit(22f, androidx.compose.ui.unit.TextUnitType.Sp)))
+            Spacer(Modifier.height(8.dp))
+            val info = selectedVideo ?: focusedVideo?.takeIf { isSeries }
+            if (info != null) {
+                Text(episodeLine(info), style = Type.meta)
+                info.overview?.takeIf { it.isNotBlank() }?.let {
+                    Spacer(Modifier.height(8.dp))
+                    Text(it, style = Type.body.copy(color = Palette.textDim), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(640.dp))
+                }
+            } else {
+                MetaLine(metaTile(meta))
+                meta.description?.takeIf { it.isNotBlank() }?.let {
+                    Spacer(Modifier.height(8.dp))
+                    Text(it, style = Type.body.copy(color = Palette.textDim), maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(640.dp))
+                }
+            }
+
+            Spacer(Modifier.weight(1f))
+            if (showStreams) {
+                StreamsSection(loaded.streams, onPlay = playStream)
+            } else {
+                EpisodesSection(
+                    seasons = seasons,
+                    season = season,
+                    onSeason = { season = it },
+                    videos = videos.filter { (it.seriesInfo?.season?.toInt() ?: 0) == season },
+                    initial = startVideo,
+                    onFocused = { focusedVideo = it },
+                    onOpen = { video ->
+                        streamsFor = video.id
+                        Actions.loadMetaDetails(meta.type, meta.id, video.id)
+                    },
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+            ActionsRow(meta, onTrailer = {
+                val trailer = meta.trailerStreams.firstOrNull()?.youTube?.ytId
+                if (trailer != null) openExternal(context, "https://www.youtube.com/watch?v=$trailer")
+                else Toast.makeText(context, "No trailer", Toast.LENGTH_SHORT).show()
+            })
+            Spacer(Modifier.height(22.dp))
+        }
+    }
+}
+
+private fun Stream.externalUrl(): String? = external?.let { it.androidTvUrl?.takeIf { u -> u.isNotBlank() } ?: it.externalUrl?.takeIf { u -> u.isNotBlank() } }
+    ?: youTube?.ytId?.let { "https://www.youtube.com/watch?v=$it" }
+
+fun openExternal(context: android.content.Context, url: String) {
+    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        .onFailure { Toast.makeText(context, "No app can open this link", Toast.LENGTH_SHORT).show() }
+}
+
+private fun metaTile(meta: MetaItem) = Tile(
+    id = meta.id,
+    type = meta.type,
+    name = meta.name,
+    poster = meta.poster,
+    background = meta.background,
+    releaseInfo = meta.releaseInfo?.takeIf { it.isNotBlank() },
+    runtime = meta.runtime?.takeIf { it.isNotBlank() },
+    rating = meta.links.firstOrNull { it.category == "imdb" }?.name,
+    genres = meta.links.filter { it.category == "Genres" }.map { it.name },
+)
+
+private val dateFormat = SimpleDateFormat("MMM d, yyyy", Locale.US)
+
+private fun releasedDate(video: Video): Date? = video.released?.let { Date(it.seconds * 1000) }
+
+fun episodeTitle(meta: MetaItem, video: Video): String {
+    val info = video.seriesInfo
+    return if (info != null) "${meta.name} - S%02dE%02d".format(info.season, info.episode) + (video.title?.takeIf { it.isNotBlank() }?.let { " - $it" } ?: "")
+    else "${meta.name} - ${video.title}"
+}
+
+private fun episodeLine(video: Video): String = buildList {
+    video.seriesInfo?.let { add("S%02dE%02d".format(it.season, it.episode)) }
+    releasedDate(video)?.let { add(dateFormat.format(it)) }
+    video.title?.takeIf { it.isNotBlank() }?.let { add(it) }
+}.joinToString(" - ")
+
+@Composable
+private fun EpisodesSection(
+    seasons: List<Int>,
+    season: Int,
+    onSeason: (Int) -> Unit,
+    videos: List<Video>,
+    initial: Video?,
+    onFocused: (Video) -> Unit,
+    onOpen: (Video) -> Unit,
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 10.dp)) {
+        seasons.forEach { number ->
+            ChipButton(if (number == 0) "Specials" else "Season $number", onClick = { onSeason(number) }, selected = number == season)
+        }
+    }
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = videos.indexOfFirst { it.id == initial?.id }.coerceAtLeast(0))
+    val firstFocus = remember { FocusRequester() }
+    val density = LocalDensity.current
+    CompositionLocalProvider(LocalBringIntoViewSpec provides remember { StartAlignedBringIntoView(with(density) { 0.dp.toPx() }) }) {
+        LazyRow(
+            state = listState,
+            modifier = Modifier.focusRestorer(firstFocus),
+            contentPadding = PaddingValues(end = 60.dp, top = 8.dp, bottom = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            items(videos, key = { it.id }) { video ->
+                EpisodeCard(
+                    video,
+                    onClick = { onOpen(video) },
+                    onFocused = { onFocused(video) },
+                    modifier = if (video.id == initial?.id || (initial == null && video == videos.first())) Modifier.focusRequester(firstFocus) else Modifier,
+                )
+            }
+        }
+    }
+    LaunchedEffect(Unit) { runCatching { firstFocus.requestFocus() } }
+}
+
+@Composable
+private fun EpisodeCard(video: Video, onClick: () -> Unit, onFocused: () -> Unit, modifier: Modifier = Modifier) {
+    val upcoming = video.upcoming || (releasedDate(video)?.after(Date()) == true)
+    Surface(
+        onClick = onClick,
+        modifier = modifier
+            .width(230.dp)
+            .height(130.dp)
+            .onFocusChanged { if (it.isFocused) onFocused() },
+        shape = ClickableSurfaceDefaults.shape(CardShape),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
+        border = ClickableSurfaceDefaults.border(focusedBorder = Border(androidx.compose.foundation.BorderStroke(3.dp, Palette.focusBorder), shape = CardShape)),
+        colors = ClickableSurfaceDefaults.colors(containerColor = Palette.surface, focusedContainerColor = Palette.surface),
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            val thumb = video.thumbnail?.takeIf { it.isNotBlank() }
+            if (thumb != null) {
+                PosterImage(thumb, Modifier.fillMaxSize())
+            } else {
+                Icon(
+                    if (upcoming) Icons.Outlined.HourglassEmpty else Icons.Filled.PlayArrow,
+                    null,
+                    tint = Palette.textFaint,
+                    modifier = Modifier.align(Alignment.Center).size(40.dp),
+                )
+            }
+            Row(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color(0xCC1C1A24))
+                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (video.watched) {
+                    Icon(Icons.Filled.Check, null, modifier = Modifier.size(12.dp), tint = Color.White)
+                    Spacer(Modifier.width(4.dp))
+                }
+                Text(video.seriesInfo?.let { "E${it.episode}" } ?: "", style = Type.label)
+            }
+            video.progress?.toFloat()?.takeIf { it > 0f && it < 1f }?.let { progress ->
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(8.dp)
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(Color(0x66FFFFFF)),
+                ) { Box(Modifier.fillMaxWidth(progress).height(4.dp).background(Color.White)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StreamsSection(sources: List<LoadableStreams>, onPlay: (Stream, LoadableStreams) -> Unit) {
+    var selectedSource by remember(sources.map { it.request?.base }) { mutableIntStateOf(-1) }
+    val ready = sources.filter { it.ready != null && it.ready!!.streams.isNotEmpty() }
+    val loading = sources.any { it.loading != null }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 10.dp)) {
+        ChipButton("All", onClick = { selectedSource = -1 }, selected = selectedSource == -1)
+        ready.forEachIndexed { index, source ->
+            ChipButton(source.title ?: "Add-on", onClick = { selectedSource = index }, selected = selectedSource == index)
+        }
+    }
+    val entries = (if (selectedSource in ready.indices) listOf(ready[selectedSource]) else ready)
+        .flatMap { source -> source.ready!!.streams.map { it to source } }
+    if (entries.isEmpty()) {
+        Text(
+            if (loading) "Looking for streams…" else "No streams found. Install add-ons that provide streams for this title.",
+            style = Type.body.copy(color = Palette.textDim),
+            modifier = Modifier.height(130.dp).padding(top = 20.dp),
+        )
+        return
+    }
+    val firstFocus = remember { FocusRequester() }
+    val density = LocalDensity.current
+    CompositionLocalProvider(LocalBringIntoViewSpec provides remember { StartAlignedBringIntoView(with(density) { 0.dp.toPx() }) }) {
+        LazyRow(
+            modifier = Modifier.focusRestorer(firstFocus),
+            contentPadding = PaddingValues(end = 60.dp, top = 8.dp, bottom = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            items(entries.size) { index ->
+                val (stream, source) = entries[index]
+                StreamCard(stream, onClick = { onPlay(stream, source) }, modifier = if (index == 0) Modifier.focusRequester(firstFocus) else Modifier)
+            }
+        }
+    }
+    LaunchedEffect(entries.isNotEmpty()) { runCatching { firstFocus.requestFocus() } }
+}
+
+@Composable
+private fun StreamCard(stream: Stream, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    var focused by remember { mutableStateOf(false) }
+    Surface(
+        onClick = onClick,
+        modifier = modifier
+            .width(380.dp)
+            .heightIn(min = 130.dp, max = 130.dp)
+            .onFocusChanged { focused = it.isFocused },
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = Palette.surface.copy(alpha = 0.92f),
+            focusedContainerColor = Palette.surfaceHigh,
+        ),
+    ) {
+        Row(Modifier.fillMaxSize().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stream.name?.takeIf { it.isNotBlank() } ?: "Stream",
+                style = Type.label,
+                maxLines = 4,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.width(96.dp),
+            )
+            Spacer(Modifier.width(12.dp))
+            Text(
+                stream.description?.takeIf { it.isNotBlank() } ?: "",
+                style = Type.small.copy(color = Palette.text),
+                maxLines = 6,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(10.dp))
+            Box(
+                Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(if (focused) Palette.success else Color.Transparent),
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(28.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun ActionsRow(meta: MetaItem, onTrailer: () -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        if (meta.trailerStreams.isNotEmpty()) RoundIconButton(Icons.Outlined.Movie, onTrailer)
+        RoundIconButton(
+            if (meta.inLibrary) Icons.Outlined.BookmarkRemove else Icons.Outlined.BookmarkAdd,
+            onClick = {
+                if (meta.inLibrary) Actions.removeFromLibrary(meta.id) else Actions.addToLibrary(meta.toPreview())
+            },
+            active = meta.inLibrary,
+        )
+        RoundIconButton(
+            if (meta.watched) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+            onClick = { Actions.markMetaWatched(!meta.watched) },
+            active = meta.watched,
+        )
+    }
+}
+
+fun MetaItem.toPreview() = MetaItemPreview(
+    id = id,
+    type = type,
+    name = name,
+    posterShape = posterShape,
+    poster = poster,
+    background = background,
+    logo = logo,
+    description = description,
+    releaseInfo = releaseInfo,
+    runtime = runtime,
+    released = released,
+    links = emptyList(),
+    behaviorHints = behaviorHints,
+    deepLinks = deepLinks,
+    inLibrary = inLibrary,
+    watched = watched,
+    inCinema = false,
+)
