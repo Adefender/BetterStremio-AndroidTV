@@ -94,6 +94,8 @@ import androidx.tv.material3.Text
 import com.stremio.core.Field
 import io.betterstremio.tv.core.Actions
 import io.betterstremio.tv.core.StremioCore
+import io.betterstremio.tv.core.chooseSubtitle
+import io.betterstremio.tv.core.sameLanguage
 import io.betterstremio.tv.core.rememberCoreState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -190,8 +192,10 @@ fun PlayerScreen(screen: Screen.Play) {
         val settings = runCatching { StremioCore.ctx().profile.settings }.getOrNull()
         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
             .apply {
-                settings?.audioLanguage?.takeIf { it.isNotBlank() }?.let { setPreferredAudioLanguage(it) }
-                settings?.subtitlesLanguage?.takeIf { it.isNotBlank() }?.let { setPreferredTextLanguage(it) }
+                // First choice, then second.
+                fun choices(vararg languages: String?) = languages.filterNot { it.isNullOrBlank() }.filterNotNull().toTypedArray()
+                setPreferredAudioLanguages(*choices(settings?.audioLanguage, settings?.secondaryAudioLanguage))
+                setPreferredTextLanguages(*choices(settings?.subtitlesLanguage, settings?.secondarySubtitlesLanguage))
             }
             .build()
         onDispose {
@@ -274,7 +278,9 @@ fun PlayerScreen(screen: Screen.Play) {
 
     val styledTrack = style.keepAssStyle && tracks.groups.any { it.type == C.TRACK_TYPE_TEXT && it.isSelected && it.getTrackFormat(0).isAss }
     val hasAssTrack = tracks.groups.any { it.type == C.TRACK_TYPE_TEXT && it.isSelected && it.getTrackFormat(0).isAss }
-    val preferredSubtitles = remember { runCatching { StremioCore.ctx().profile.settings.subtitlesLanguage }.getOrNull() }
+    val subtitleLanguages = remember {
+        runCatching { StremioCore.ctx().profile.settings.let { listOf(it.subtitlesLanguage, it.secondarySubtitlesLanguage) } }.getOrDefault(emptyList())
+    }
     LaunchedEffect(tracks, style.size, style.keepAssStyle) { ass.render?.setFontScale(style.size / 100f) }
 
     /** Remembers the tracks, delay and speed for this show, as the core does for the other apps. */
@@ -338,8 +344,8 @@ fun PlayerScreen(screen: Screen.Play) {
         if (group != null && !group.isSelected) exo.select(group, 0)
     }
 
-    // The tracks chosen for this show before, else full dialogue in the preferred language:
-    // the file's own, or an add-on's when it has none.
+    // The tracks chosen for this show before, else full dialogue in the first language, else in the second:
+    // each time the file's own, or an add-on's when it has none.
     val restored = core?.streamState
     LaunchedEffect(tracks, core?.subtitles, restored) {
         if (subtitlesChosen || tracks.isEmpty) return@LaunchedEffect
@@ -355,7 +361,7 @@ fun PlayerScreen(screen: Screen.Play) {
         }
         val texts = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT && it.isTrackSupported(0) }
         val external = core?.subtitles.orEmpty().flatMap { it.ready?.subtitles.orEmpty() }
-        val stillLoading = core?.subtitles.orEmpty().any { it.loading != null }
+        val stillLoading = core == null || core?.subtitles.orEmpty().any { it.loading != null }
         val saved = restored?.subtitleTrack
         if (saved != null && !saved.embedded) {
             val match = external.firstOrNull { it.id == saved.id } ?: external.firstOrNull { !stillLoading && sameLanguage(it.lang, saved.language) }
@@ -366,18 +372,21 @@ fun PlayerScreen(screen: Screen.Play) {
             }
             if (stillLoading) return@LaunchedEffect
         }
-        val language = saved?.language ?: preferredSubtitles?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
-        val group = texts.firstOrNull { saved?.embedded == true && it.getTrackFormat(0).id == saved.id && sameLanguage(it.getTrackFormat(0).language, language) }
-            ?: texts.filter { sameLanguage(it.getTrackFormat(0).language, language) }.minByOrNull { dialogueRank(it.getTrackFormat(0)) }
-        if (group != null) {
+        texts.firstOrNull { saved?.embedded == true && it.getTrackFormat(0).id == saved.id && sameLanguage(it.getTrackFormat(0).language, saved.language) }?.let {
             subtitlesChosen = true
-            exo.select(group, 0)
-        } else {
-            external.firstOrNull { sameLanguage(it.lang, language) }?.let {
-                subtitlesChosen = true
-                setExternalSubtitle(it.url, it.lang)
-            }
+            exo.select(it, 0)
+            return@LaunchedEffect
         }
+        // While add-ons are still answering, the player already shows the file's track in the second language.
+        val choice = chooseSubtitle(
+            listOf(saved?.language) + subtitleLanguages,
+            stillLoading,
+            embedded = { language -> texts.filter { sameLanguage(it.getTrackFormat(0).language, language) }.minByOrNull { dialogueRank(it.getTrackFormat(0)) } },
+            external = { language -> external.firstOrNull { sameLanguage(it.lang, language) } },
+        ) ?: return@LaunchedEffect
+        subtitlesChosen = true
+        choice.embedded?.let { exo.select(it, 0) }
+        choice.external?.let { setExternalSubtitle(it.url, it.lang) }
     }
 
     fun goBack() {
@@ -547,7 +556,7 @@ fun PlayerScreen(screen: Screen.Play) {
                         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
                         saveChoice(subtitle = null)
                     })
-                    // The preferred language first, then the file's own tracks, then the add-ons'.
+                    // The chosen languages first, then the file's own tracks, then the add-ons'.
                     val embedded = embeddedChoices(exo, tracks, C.TRACK_TYPE_TEXT) { format ->
                         subtitlesChosen = true
                         externalSubtitle = null
@@ -563,7 +572,7 @@ fun PlayerScreen(screen: Screen.Play) {
                         }
                     }
                     val all = embedded.map { it.second.language to it.first } + external
-                    addAll(all.sortedBy { if (sameLanguage(it.first, preferredSubtitles)) 0 else 1 }.map { it.second })
+                    addAll(all.sortedBy { track -> subtitleLanguages.indexOfFirst { sameLanguage(track.first, it) }.let { if (it < 0) subtitleLanguages.size else it } }.map { it.second })
                 }
                 Panel.AUDIO -> embeddedChoices(exo, tracks, C.TRACK_TYPE_AUDIO) { format ->
                     saveChoice(audio = CorePlayer.AudioTrack(id = format.id.orEmpty(), language = format.language))
@@ -618,18 +627,6 @@ private fun ExoPlayer.select(group: Tracks.Group, index: Int) {
         .setTrackTypeDisabled(group.type, false)
         .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, index))
         .build()
-}
-
-/** Compares language codes of any form: "en", "eng", "en-US". */
-private fun sameLanguage(a: String?, b: String?): Boolean {
-    fun iso3(code: String?): String? {
-        val language = code?.lowercase()?.substringBefore('-')?.substringBefore('_')?.takeIf { it.isNotBlank() } ?: return null
-        // The older three-letter codes some files use.
-        val old = mapOf("ger" to "deu", "fre" to "fra", "cze" to "ces", "dut" to "nld", "chi" to "zho", "gre" to "ell", "rum" to "ron", "per" to "fas", "slo" to "slk", "ice" to "isl", "alb" to "sqi", "may" to "msa", "pob" to "por")
-        return old[language] ?: runCatching { java.util.Locale.forLanguageTag(language).isO3Language }.getOrNull()?.takeIf { it.isNotBlank() } ?: language
-    }
-    val first = iso3(a) ?: return false
-    return first == iso3(b)
 }
 
 /** Full dialogue first; then SDH and dub titles; signs-only and forced tracks last. */

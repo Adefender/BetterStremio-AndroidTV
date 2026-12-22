@@ -23,6 +23,8 @@ Also tested on 2026-12-22:
 
 Customize Home and two-way sync, on the real account between the TV and the web app: move, rename, hide, layout, card size and shape.
 
+Second-choice audio and subtitle languages: with two test videos on the TV; the add-on part only in unit tests.
+
 ## Not tested
 - **Updating from a real GitHub release**, and the final install step on the TV itself.
 - **Choosing tracks remembered per show** from another device.

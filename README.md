@@ -47,6 +47,9 @@ Home is customized on either device (here: Settings → Home, the button under t
 positions and animation; "My style" draws them as plain text in the chosen style. The style and the languages are kept on the
 TV: Stremio stores them per device, not in the account.
 
+Settings has a first and a second choice for audio and for subtitles (Stremio's own settings, per device). Subtitles are chosen by
+`core/Languages.kt`: first language in the file, first language from an add-on, then the second language the same way.
+
 ## Updates
 
 `core/Updater.kt` reads the latest GitHub release of `Adefender/BetterStremio-AndroidTV` (`UPDATE_URL` in `app/build.gradle.kts`), at start

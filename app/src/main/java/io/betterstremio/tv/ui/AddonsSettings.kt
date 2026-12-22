@@ -127,6 +127,11 @@ private val LANGUAGES = listOf(
     "dut" to "Dutch", "cze" to "Czech", "slo" to "Slovak", "rum" to "Romanian", "tur" to "Turkish", "ara" to "Arabic",
 )
 
+private fun languageChoices(first: String?, second: String?): String {
+    val names = listOf(first, second).filterNot { it.isNullOrBlank() }.distinct().map { code -> LANGUAGES.firstOrNull { it.first == code }?.second ?: code.orEmpty() }
+    return if (names.isEmpty()) "None" else names.joinToString(", then ")
+}
+
 @Composable
 fun SettingsScreen() {
     val context = LocalContext.current
@@ -160,8 +165,10 @@ fun SettingsScreen() {
                 }
             }
             item {
-                SettingRow("Subtitles language", LANGUAGES.firstOrNull { it.first == settings?.subtitlesLanguage }?.second ?: settings?.subtitlesLanguage ?: "") {
-                    ChipButton("Change", onClick = { menu = "subtitles" })
+                SettingRow("Subtitles language", languageChoices(settings?.subtitlesLanguage, settings?.secondarySubtitlesLanguage)) {
+                    ChipButton("First choice", onClick = { menu = "subtitles" })
+                    Spacer(Modifier.width(10.dp))
+                    ChipButton("Second choice", onClick = { menu = "subtitles2" })
                 }
             }
             item {
@@ -171,8 +178,10 @@ fun SettingsScreen() {
                 }
             }
             item {
-                SettingRow("Audio language", LANGUAGES.firstOrNull { it.first == settings?.audioLanguage }?.second ?: settings?.audioLanguage ?: "") {
-                    ChipButton("Change", onClick = { menu = "audio" })
+                SettingRow("Audio language", languageChoices(settings?.audioLanguage, settings?.secondaryAudioLanguage)) {
+                    ChipButton("First choice", onClick = { menu = "audio" })
+                    Spacer(Modifier.width(10.dp))
+                    ChipButton("Second choice", onClick = { menu = "audio2" })
                 }
             }
             item {
@@ -194,16 +203,29 @@ fun SettingsScreen() {
         }
     }
 
-    when (menu) {
-        "subtitles", "audio" -> OptionsDialog(
-            if (menu == "subtitles") "Subtitles language" else "Audio language",
-            LANGUAGES,
-            (if (menu == "subtitles") settings?.subtitlesLanguage else settings?.audioLanguage) ?: "",
-            onPick = { code ->
-                settings?.let {
-                    val next = if (menu == "subtitles") it.copy(subtitlesLanguage = code) else it.copy(audioLanguage = code)
-                    StremioCore.dispatch(Action(type = Action.Type.Ctx(ActionCtx(args = ActionCtx.Args.UpdateSettings(next)))))
-                }
+    val picked = menu
+    if (picked != null && settings != null) {
+        val second = picked.endsWith("2")
+        val subtitles = picked.startsWith("subtitles")
+        OptionsDialog(
+            (if (subtitles) "Subtitles language" else "Audio language") + if (second) ", when the first isn't available" else "",
+            listOf("" to "None") + LANGUAGES,
+            when {
+                subtitles && second -> settings.secondarySubtitlesLanguage
+                subtitles -> settings.subtitlesLanguage
+                second -> settings.secondaryAudioLanguage
+                else -> settings.audioLanguage
+            } ?: "",
+            onPick = { choice ->
+                val code = choice.ifEmpty { null }
+                Actions.updateSettings(
+                    when {
+                        subtitles && second -> settings.copy(secondarySubtitlesLanguage = code)
+                        subtitles -> settings.copy(subtitlesLanguage = code)
+                        second -> settings.copy(secondaryAudioLanguage = code)
+                        else -> settings.copy(audioLanguage = code)
+                    },
+                )
                 menu = null
             },
             onDismiss = { menu = null },
