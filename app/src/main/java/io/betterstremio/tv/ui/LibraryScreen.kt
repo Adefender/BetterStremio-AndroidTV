@@ -1,6 +1,5 @@
 package io.betterstremio.tv.ui
 
-import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -66,8 +65,6 @@ private val TYPES = listOf(null to "All types", "movie" to "Movies", "series" to
 private const val SORT_KEY = "betterstremio.librarySort"
 private const val FILTER_KEY = "betterstremio.libraryFilter"
 
-private fun localPrefs(context: Context) = context.getSharedPreferences("library-view", Context.MODE_PRIVATE)
-
 private fun normalize(text: String) = Normalizer.normalize(text, Normalizer.Form.NFD)
     .replace(Regex("\\p{M}+"), "")
     .lowercase()
@@ -83,9 +80,9 @@ fun LibraryScreen() {
     val prefs by AccountSync.prefs.collectAsState()
     val libraryVersion by StremioCore.libraryStamp.collectAsState()
 
-    val stored = localPrefs(context)
-    var sort by rememberSaveable { mutableStateOf(stored.getString(SORT_KEY, null) ?: prefs.betterStremio[SORT_KEY] ?: "lastwatched") }
-    var filter by rememberSaveable { mutableStateOf(stored.getString(FILTER_KEY, null) ?: prefs.betterStremio[FILTER_KEY] ?: "all") }
+    // Synced with the web app, both ways.
+    val sort = prefs.betterStremio[SORT_KEY]?.takeIf { v -> SORTS.any { it.first == v } } ?: "lastwatched"
+    val filter = prefs.betterStremio[FILTER_KEY]?.takeIf { v -> FILTERS.any { it.first == v } } ?: "all"
     var type by rememberSaveable { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
@@ -180,13 +177,11 @@ fun LibraryScreen() {
         }
         when (menu) {
             "sort" -> OptionsDialog("Sort by", SORTS, sort, onPick = {
-                sort = it
-                localPrefs(context).edit().putString(SORT_KEY, it).apply()
+                AccountSync.editSetting(SORT_KEY) { _ -> it }
                 menu = null
             }, onDismiss = { menu = null })
             "filter" -> OptionsDialog("Show", FILTERS, filter, onPick = {
-                filter = it
-                localPrefs(context).edit().putString(FILTER_KEY, it).apply()
+                AccountSync.editSetting(FILTER_KEY) { _ -> it }
                 menu = null
             }, onDismiss = { menu = null })
             "type" -> OptionsDialog("Type", TYPES.map { (it.first ?: "") to it.second }, type ?: "", onPick = {

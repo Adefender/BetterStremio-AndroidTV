@@ -96,69 +96,70 @@ sealed interface HomeRowSpec {
 /** A catalog as the core's Board model lists it. */
 data class CoreBoardCatalog(val index: Int, val transportUrl: String, val addonId: String, val type: String, val id: String, val name: String)
 
+/** A row of Home with everything Customize shows about it, hidden rows included. */
+data class HomeRowInfo(
+    val key: String,
+    val title: String,
+    val defaultTitle: String,
+    val hidden: Boolean,
+    val layout: RowLayout,
+    /** Index in the core's Board model; null for Continue Watching. */
+    val boardIndex: Int?,
+    val inCalendar: Boolean,
+) {
+    val spec: HomeRowSpec
+        get() = if (boardIndex == null) HomeRowSpec.ContinueWatching(key, title, layout) else HomeRowSpec.Catalog(key, title, layout, boardIndex, inCalendar)
+}
+
 object HomeRows {
-    fun build(
+    /** Every row in order, as the web app's Customize mode lists them. */
+    fun all(
         layout: HomeLayoutState,
         prefs: AccountPrefs,
         coreCatalogs: List<CoreBoardCatalog>,
         hasContinueWatching: Boolean,
         continueWatchingTitle: String,
-    ): List<HomeRowSpec> {
-        // Stremio's synced order: weight ids number the account's Board catalogs from 1.
-        val weights = prefs.boardWeights?.takeIf { prefs.boardCatalogs.isNotEmpty() }
-        val weightByKey = HashMap<String, Pair<Int, CatalogWeight>>()
-        weights?.forEachIndexed { position, weight ->
-            val catalog = prefs.boardCatalogs.getOrNull(kotlin.math.abs(weight.id) - 1) ?: return@forEachIndexed
-            weightByKey[catalog.contentKey] = position to weight
-        }
-        val synced = weightByKey.isNotEmpty()
-
-        data class Row(val key: String, val spec: HomeRowSpec?, val hidden: Boolean, val position: Int)
+    ): List<HomeRowInfo> {
+        val synced = prefs.boardOrder?.withIndex()?.associateBy { it.value.key }.orEmpty()
 
         val catalogRows = coreCatalogs.map { catalog ->
-            val contentKey = "Board|${catalog.transportUrl}|${catalog.type}|${catalog.id}"
-            val fallbackKey = "catalog:${catalog.addonId}:${catalog.type}:${catalog.id}"
-            val weight = weightByKey[contentKey]
-            val key = if (weight != null) contentKey else fallbackKey
-            val local = if (weight == null) layout.catalogs[key] else null
-            val hidden = weight?.second?.id?.let { it < 0 } ?: (local?.hidden == true)
-            val title = weight?.second?.title ?: local?.title ?: defaultTitle(catalog.name, catalog.type)
-            Row(
+            val entry = synced["Board|${catalog.transportUrl}|${catalog.type}|${catalog.id}"]
+            val key = entry?.value?.key ?: "catalog:${catalog.addonId}:${catalog.type}:${catalog.id}"
+            val local = if (entry == null) layout.catalogs[key] else null
+            val default = defaultTitle(catalog.name, catalog.type)
+            HomeRowInfo(
                 key = key,
-                spec = HomeRowSpec.Catalog(
-                    key = key,
-                    title = title,
-                    layout = layout.layouts[key] ?: layout.layouts[fallbackKey] ?: RowLayout(),
-                    boardIndex = catalog.index,
-                    inCalendar = key in layout.calendarRows || fallbackKey in layout.calendarRows,
-                ),
-                hidden = hidden,
-                position = weight?.first ?: (Int.MAX_VALUE / 2 + catalog.index),
-            )
-        }.let { rows -> if (synced) rows.sortedBy { it.position } else rows }
+                title = (if (entry != null) entry.value.title else local?.title) ?: default,
+                defaultTitle = default,
+                hidden = if (entry != null) entry.value.hidden else local?.hidden == true,
+                layout = layout.layoutFor(key),
+                boardIndex = catalog.index,
+                inCalendar = key in layout.calendarRows,
+            ) to (entry?.index ?: Int.MAX_VALUE)
+        }.distinctBy { it.first.key }.sortedBy { it.second }.map { it.first }
 
-        val builtinRows = buildList {
-            val config = layout.builtins["continue-watching"]
-            if (hasContinueWatching) {
-                add(
-                    Row(
-                        key = HomeLayoutState.CONTINUE_WATCHING_KEY,
-                        spec = HomeRowSpec.ContinueWatching(
-                            key = HomeLayoutState.CONTINUE_WATCHING_KEY,
-                            title = config?.title ?: continueWatchingTitle,
-                            layout = layout.layoutFor(HomeLayoutState.CONTINUE_WATCHING_KEY),
-                        ),
-                        hidden = config?.hidden == true,
-                        position = 0,
-                    ),
-                )
-            }
+        val config = layout.builtins["continue-watching"]
+        val builtinRows = if (hasContinueWatching || config?.hidden == true) {
+            listOf(
+                HomeRowInfo(
+                    key = HomeLayoutState.CONTINUE_WATCHING_KEY,
+                    title = config?.title ?: continueWatchingTitle,
+                    defaultTitle = continueWatchingTitle,
+                    hidden = config?.hidden == true,
+                    layout = layout.layoutFor(HomeLayoutState.CONTINUE_WATCHING_KEY),
+                    boardIndex = null,
+                    inCalendar = false,
+                ),
+            )
+        } else {
+            emptyList()
         }
 
         val defaultOrder = placeBuiltins(catalogRows.map { it.key }, builtinRows.map { it.key }, layout.order)
-        val order = (if (synced) defaultOrder else applySavedOrder(defaultOrder, layout.order))
+        // Without Stremio's synced order, the saved one decides for catalogs too.
+        val order = if (catalogRows.any { it.key !in synced }) applySavedOrder(defaultOrder, layout.order) else defaultOrder
         val byKey = (catalogRows + builtinRows).associateBy { it.key }
-        return order.mapNotNull { byKey[it] }.filter { !it.hidden }.mapNotNull { it.spec }
+        return order.mapNotNull { byKey[it] }
     }
 
     fun defaultTitle(name: String, type: String): String {

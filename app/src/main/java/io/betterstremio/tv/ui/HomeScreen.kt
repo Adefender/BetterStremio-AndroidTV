@@ -26,6 +26,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -43,7 +45,12 @@ import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -56,16 +63,15 @@ import io.betterstremio.tv.core.AccountSync
 import io.betterstremio.tv.core.Actions
 import io.betterstremio.tv.core.CalendarSources
 import io.betterstremio.tv.core.Cinemeta
-import io.betterstremio.tv.core.CoreBoardCatalog
 import io.betterstremio.tv.core.HomeLayoutState
 import io.betterstremio.tv.core.HomeRowSpec
-import io.betterstremio.tv.core.HomeRows
 import io.betterstremio.tv.core.RowShape
 import io.betterstremio.tv.core.RowView
 import io.betterstremio.tv.core.StremioCore
 import io.betterstremio.tv.core.rememberCoreState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /** Items a row shows, or null while its catalog loads. */
 private data class RowContent(val tiles: List<Tile>?, val failed: Boolean)
@@ -82,16 +88,10 @@ fun HomeScreen() {
 
     val layout = remember(prefs) { HomeLayoutState.parse(prefs.betterStremio[HomeLayoutState.STORAGE_KEY]) }
     val catalogs = board?.catalogs.orEmpty()
-    val coreCatalogs = remember(catalogs) {
-        catalogs.mapIndexedNotNull { index, catalog ->
-            val page = catalog.pages.firstOrNull() ?: return@mapIndexedNotNull null
-            CoreBoardCatalog(index, page.request?.base.orEmpty(), page.addonId.orEmpty(), page.catalogType.orEmpty(), page.catalogId.orEmpty(), page.catalogName.orEmpty())
-        }
-    }
+    val coreCatalogs = remember(catalogs) { board.coreCatalogs() }
     val cwItems = continueWatching?.libraryItems.orEmpty()
-    val rows = remember(layout, prefs, coreCatalogs, cwItems.isNotEmpty()) {
-        HomeRows.build(layout, prefs, coreCatalogs, cwItems.isNotEmpty(), "Continue Watching")
-    }
+    val allRows = rememberHomeRows(layout, prefs, coreCatalogs, cwItems.isNotEmpty())
+    val rows = remember(allRows) { allRows.filter { !it.hidden && (it.boardIndex != null || cwItems.isNotEmpty()) }.map { it.spec } }
 
     // Home rows chosen for Calendar: remember the titles they list.
     LaunchedEffect(rows, catalogs) {
@@ -113,7 +113,8 @@ fun HomeScreen() {
     val focused = remember { mutableStateOf<Tile?>(null) }
     val onFocused = remember { { tile: Tile -> focused.value = tile } }
 
-    val spotlight = remember(layout, cwItems) { if (layout.spotlightContinueWatching) cwItems.map { it.toTile() } else emptyList() }
+    val context = LocalContext.current
+    val spotlight = remember(layout, cwItems) { if (layout.spotlightContinueWatching && SpotlightSwitch.isOn(context)) cwItems.map { it.toTile() } else emptyList() }
     val hasSpotlight = spotlight.isNotEmpty()
 
     val firstRowLoaded = hasSpotlight || rows.firstOrNull()?.let { first ->
@@ -163,7 +164,15 @@ fun HomeScreen() {
     val watch: (Tile) -> Unit = remember(nav) { { tile -> nav.push(Screen.Details(tile.type, tile.id, tile.videoId, openStreams = true)) } }
     val open: (Tile) -> Unit = remember(nav) { { tile -> nav.push(Screen.Details(tile.type, tile.id, tile.videoId)) } }
 
-    Box(Modifier.fillMaxSize().onPreviewKeyEvent { moved = true; false }) {
+    Box(
+        Modifier.fillMaxSize().onPreviewKeyEvent { event ->
+            moved = true
+            // The remote's menu key, where there is one.
+            val menu = event.key == Key.Menu
+            if (menu && event.type == KeyEventType.KeyUp) nav.push(Screen.CustomizeHome)
+            menu
+        },
+    ) {
         Hero(focused, Modifier.graphicsLayer { alpha = header.value })
 
         if (board == null) {
@@ -206,15 +215,26 @@ fun HomeScreen() {
                         HomeRow(row, content, onFocused = onFocused, onOpen = open, onWatch = watch, focusMemory = focusMemory, isFirstRow = !hasSpotlight && row == rows.firstOrNull())
                     }
                 }
+                if (board != null) {
+                    item(key = CUSTOMIZE_KEY) {
+                        Box(Modifier.padding(start = 48.dp, top = 8.dp).onFocusChanged { if (it.hasFocus) onRowFocused(CUSTOMIZE_KEY, rows.size + (if (hasSpotlight) 1 else 0), false) }) {
+                            ChipButton("Customize Home", onClick = { nav.push(Screen.CustomizeHome) }, icon = Icons.Outlined.Tune, modifier = Modifier.focusMemory(focusMemory, CUSTOMIZE_KEY, rows.isEmpty()))
+                        }
+                    }
+                }
             }
         }
     }
 }
 
 private const val SPOTLIGHT_KEY = "spotlight"
+private const val CUSTOMIZE_KEY = "customize"
 
 /** The part of the screen that shows the focused title, above ordinary rows. */
 private val HEADER_HEIGHT = 196.dp
+
+/** The page beside the rail, without its margins. */
+private val GRID_WIDTH = 808.dp
 
 /** Which row has focus. */
 private class HomePosition {
@@ -317,13 +337,16 @@ private fun HomeRow(
             return@Column
         }
         if (layout.view == RowView.GRID) {
-            val perLine = 6
+            // Cards of about the chosen size that fill the width next to the rail, as on the web.
+            val gap = 16.dp
+            val perLine = ((GRID_WIDTH + gap) / (width + gap)).roundToInt().coerceAtLeast(2)
+            val cardWidth = (GRID_WIDTH - gap * (perLine - 1)) / perLine
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 tiles.take(perLine * layout.lines).chunked(perLine).forEach { line ->
                     Row(Modifier.padding(start = 48.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         line.forEach { tile ->
                             TileCard(
-                                tile, width, shape, onClick = { onOpen(tile) }, onFocused = { onFocused(tile) },
+                                tile, cardWidth, shape, onClick = { onOpen(tile) }, onFocused = { onFocused(tile) },
                                 modifier = Modifier.focusMemory(focusMemory, "${row.key}|${tile.id}", isFirstRow && tile == tiles.first()),
                             )
                         }

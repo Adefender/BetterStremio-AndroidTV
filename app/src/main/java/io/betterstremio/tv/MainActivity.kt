@@ -1,5 +1,8 @@
 package io.betterstremio.tv
 
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -92,10 +95,16 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(authKey) {
             if (authKey == null) return@LaunchedEffect
             prefs.edit().putBoolean("guest", false).apply()
-            Actions.pullAddons()
-            Actions.syncLibrary()
-            Actions.pullNotifications()
-            AccountSync.refresh(authKey)
+            // Again whenever the app comes back to the screen, and every few minutes, like the web app.
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                Actions.pullAddons()
+                Actions.syncLibrary()
+                Actions.pullNotifications()
+                while (true) {
+                    AccountSync.refresh(authKey)
+                    delay(5 * 60_000)
+                }
+            }
         }
 
         val context = LocalContext.current
@@ -142,6 +151,7 @@ class MainActivity : ComponentActivity() {
                 is Screen.Details -> RailScaffold(null) { DetailsScreen(screen) }
                 is Screen.Play -> PlayerScreen(screen)
                 Screen.SubtitleStyle -> io.betterstremio.tv.ui.SubtitleStyleScreen()
+                Screen.CustomizeHome -> io.betterstremio.tv.ui.CustomizeHomeScreen()
             }
         }
     }

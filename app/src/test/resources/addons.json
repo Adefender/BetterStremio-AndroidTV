@@ -1,0 +1,199 @@
+[
+ {
+  "transportUrl": "https://aa.test/manifest.json",
+  "transportName": "",
+  "flags": {
+   "official": false,
+   "protected": false
+  },
+  "manifest": {
+   "id": "org.aa",
+   "version": "1.0.0",
+   "name": "aa",
+   "description": "d",
+   "types": [
+    "movie",
+    "series"
+   ],
+   "resources": [
+    "catalog",
+    "meta"
+   ],
+   "catalogs": [
+    {
+     "type": "movie",
+     "id": "m1",
+     "name": "M1",
+     "extra": []
+    },
+    {
+     "type": "series",
+     "id": "last",
+     "name": "L",
+     "extra": [
+      {
+       "name": "lastVideosIds",
+       "isRequired": false,
+       "optionsLimit": 100
+      }
+     ]
+    },
+    {
+     "type": "series",
+     "id": "cal",
+     "name": "C",
+     "extraSupported": [
+      "calendarVideosIds"
+     ],
+     "extraRequired": [
+      "calendarVideosIds"
+     ]
+    },
+    {
+     "type": "movie",
+     "id": "legacyreq",
+     "name": "LR",
+     "extraRequired": [
+      "genre"
+     ],
+     "extraSupported": [
+      "genre"
+     ]
+    },
+    {
+     "type": "movie",
+     "id": "genreopt",
+     "name": "G",
+     "extra": [
+      {
+       "name": "genre",
+       "isRequired": false,
+       "options": [
+        "a"
+       ]
+      },
+      {
+       "name": "search",
+       "isRequired": false
+      }
+     ]
+    },
+    {
+     "type": "movie",
+     "id": "genrereq",
+     "name": "GR",
+     "extra": [
+      {
+       "name": "genre",
+       "isRequired": true,
+       "options": [
+        "a"
+       ]
+      }
+     ]
+    },
+    {
+     "type": "series",
+     "id": "s1",
+     "name": "S1"
+    }
+   ]
+  }
+ },
+ {
+  "transportUrl": "https://nocat.test/manifest.json",
+  "transportName": "",
+  "flags": {
+   "official": false,
+   "protected": false
+  },
+  "manifest": {
+   "id": "org.nocat",
+   "version": "1.0.0",
+   "name": "nocat",
+   "description": "d",
+   "types": [
+    "movie",
+    "series"
+   ],
+   "resources": [
+    "stream"
+   ],
+   "catalogs": [
+    {
+     "type": "movie",
+     "id": "x",
+     "name": "X",
+     "extra": []
+    }
+   ]
+  }
+ },
+ {
+  "transportUrl": "https://metaonly.test/manifest.json",
+  "transportName": "",
+  "flags": {
+   "official": false,
+   "protected": false
+  },
+  "manifest": {
+   "id": "org.metaonly",
+   "version": "1.0.0",
+   "name": "metaonly",
+   "description": "d",
+   "types": [
+    "movie",
+    "series"
+   ],
+   "resources": [
+    {
+     "name": "meta",
+     "types": [
+      "movie"
+     ],
+     "idPrefixes": [
+      "tt"
+     ]
+    }
+   ],
+   "catalogs": [
+    {
+     "type": "movie",
+     "id": "y",
+     "name": "Y",
+     "extra": []
+    }
+   ]
+  }
+ },
+ {
+  "transportUrl": "https://bb.test/manifest.json",
+  "transportName": "",
+  "flags": {
+   "official": false,
+   "protected": false
+  },
+  "manifest": {
+   "id": "org.bb",
+   "version": "1.0.0",
+   "name": "bb",
+   "description": "d",
+   "types": [
+    "movie",
+    "series"
+   ],
+   "resources": [
+    "catalog",
+    "meta"
+   ],
+   "catalogs": [
+    {
+     "type": "movie",
+     "id": "b1",
+     "name": "B1",
+     "extra": []
+    }
+   ]
+  }
+ }
+]

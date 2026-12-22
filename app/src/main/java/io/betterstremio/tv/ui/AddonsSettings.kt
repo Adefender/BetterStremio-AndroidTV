@@ -154,6 +154,12 @@ fun SettingsScreen() {
                 }
             }
             item {
+                val nav = navigator()
+                SettingRow("Home", "Order, names, layout and cards of the rows, and Spotlight") {
+                    ChipButton("Customize", onClick = { nav.push(Screen.CustomizeHome) })
+                }
+            }
+            item {
                 SettingRow("Subtitles language", LANGUAGES.firstOrNull { it.first == settings?.subtitlesLanguage }?.second ?: settings?.subtitlesLanguage ?: "") {
                     ChipButton("Change", onClick = { menu = "subtitles" })
                 }

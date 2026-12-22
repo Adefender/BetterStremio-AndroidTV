@@ -24,11 +24,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
@@ -86,23 +93,30 @@ fun OptionsDialog(title: String, options: List<Pair<String, String>>, selected: 
 
 /** A text box: OK opens the on-screen keyboard, its Search/Done key confirms. */
 @Composable
-fun TextEntryDialog(title: String, initial: String, onDone: (String) -> Unit, onDismiss: () -> Unit, placeholder: String = "") {
+fun TextEntryDialog(title: String, initial: String, onDone: (String) -> Unit, onDismiss: () -> Unit, placeholder: String = "", imeAction: ImeAction = ImeAction.Search) {
     var value by remember { mutableStateOf(TextFieldValue(initial, TextRange(initial.length))) }
     val focus = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
     DialogCard(title, onDismiss) {
+        val focusManager = LocalFocusManager.current
         BasicTextField(
             value = value,
             onValueChange = { value = it },
             singleLine = true,
             textStyle = Type.rowTitle,
             cursorBrush = SolidColor(Palette.accentSoft),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardOptions = KeyboardOptions(imeAction = imeAction),
             keyboardActions = KeyboardActions(onSearch = { onDone(value.text.trim()) }, onDone = { onDone(value.text.trim()) }),
             modifier = Modifier
                 .fillMaxWidth()
                 .focusRequester(focus)
                 .onFocusChanged { focused = it.isFocused }
+                // The text field would keep Down for its cursor; it leads to the buttons.
+                .onPreviewKeyEvent { event ->
+                    val down = event.key == Key.DirectionDown
+                    if (down && event.type == KeyEventType.KeyDown) focusManager.moveFocus(FocusDirection.Down)
+                    down
+                }
                 .background(Palette.background, RoundedCornerShape(10.dp))
                 .border(2.dp, if (focused) Palette.accentSoft else Palette.surfaceHigh, RoundedCornerShape(10.dp))
                 .padding(horizontal = 14.dp, vertical = 12.dp),

@@ -64,16 +64,13 @@ import java.util.Locale
 private const val TAB_KEY = "betterstremio.calendarTab"
 private val CAL_TABS = listOf("month" to "Month", "week" to "Week", "countdowns" to "Countdowns")
 
-private fun calendarPrefs(context: Context) = context.getSharedPreferences("calendar-view", Context.MODE_PRIVATE)
-
 @Composable
 fun CalendarScreen() {
     val context = LocalContext.current
     val prefs by AccountSync.prefs.collectAsState()
     val libraryStamp by StremioCore.libraryStamp.collectAsState()
-    var tab by rememberSaveable {
-        mutableStateOf(calendarPrefs(context).getString(TAB_KEY, null) ?: prefs.betterStremio[TAB_KEY]?.takeIf { v -> CAL_TABS.any { it.first == v } } ?: "month")
-    }
+    // Synced with the web app, both ways.
+    val tab = prefs.betterStremio[TAB_KEY]?.takeIf { v -> CAL_TABS.any { it.first == v } } ?: "month"
     var result by remember { mutableStateOf<CalendarResult?>(null) }
     LaunchedEffect(libraryStamp) {
         result = CalendarData.load(context)
@@ -89,10 +86,7 @@ fun CalendarScreen() {
             Spacer(Modifier.width(12.dp))
             if ((result?.failedBatches ?: 0) > 0) Text("Some shows could not be loaded.", style = Type.meta.copy(color = Color(0xFFFFB74D)))
             Spacer(Modifier.weight(1f))
-            Segmented(CAL_TABS, tab, onSelect = {
-                tab = it
-                calendarPrefs(context).edit().putString(TAB_KEY, it).apply()
-            })
+            Segmented(CAL_TABS, tab, onSelect = { AccountSync.editSetting(TAB_KEY) { _ -> it } })
         }
         Spacer(Modifier.height(12.dp))
         val episodes = result?.episodes

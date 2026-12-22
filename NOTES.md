@@ -21,6 +21,8 @@ Also tested on 2026-12-22:
 - Spotlight, Featured rows, Week and Countdowns, the loading logo.
 - Updating: the prompt and permission screen on the TV; the whole update (0.1.9 to 0.2.0) on the emulator only.
 
+Customize Home and two-way sync, on the real account between the TV and the web app: move, rename, hide, layout, card size and shape.
+
 ## Not tested
 - **Updating from a real GitHub release**, and the final install step on the TV itself.
 - **Choosing tracks remembered per show** from another device.
@@ -31,7 +33,9 @@ Also tested on 2026-12-22:
 - **Uninstalling add-ons, logging out, changing languages** from the TV.
 
 ## Gaps
-- Home layout is read from the account, not edited on the TV. Add-ons are installed from the phone, PC or web UI.
+- Add-ons are installed from the phone, PC or web UI.
+- Subtitle style and languages don't sync; that needs new synced settings in the web app too.
+- The Projectivy launcher keeps an app's old banner until it refreshes its own copy.
 - **No public releases yet.** The APK contains Stremio's proprietary `server.js`. Downloading it from Stremio on first start
   would let the APK be published.
 - No audio delay or intro skipping in the native player.

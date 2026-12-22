@@ -22,6 +22,7 @@ sealed interface Screen {
     ) : Screen
 
     data object SubtitleStyle : Screen
+    data object CustomizeHome : Screen
 
     /** The add-on and binge group of the stream that was playing. */
     data class ContinueFrom(val addon: String?, val bingeGroup: String?)

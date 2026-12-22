@@ -28,15 +28,24 @@ core/CalendarData     episodes from Cinemeta, 100 shows per request
 WebUiActivity         the web app in a WebView (ShellBridge, MpvPlayer, nodejs-project/)
 ```
 
-Layout changes are made in BetterStremio on the web and read here, including Spotlight (when it shows Continue Watching) and the
-Row, Grid and Featured layouts. Spotlight from add-on catalogs isn't shown: that choice doesn't sync to the account.
-Whether Spotlight is switched on doesn't sync either, so the TV shows it whenever its source is Continue Watching.
+## Customizing and sync
+
+Home is customized on either device (here: Settings → Home, the button under the last row, or the remote's Menu key) and syncs both ways:
+
+- `core/AccountSync.kt` keeps BetterStremio's settings (Home layout, Calendar tab, Library sort and filter) in the same hidden library
+  item as the web app, and Stremio's catalog order (order, names, hidden rows) in `premiumPrefs.catalogWeights`.
+  That second part only applies when the account has the `catalogWeights` feature or a running subscription, the same test as
+  stremio-core; without it these are stored in the Home layout.
+- It syncs at start, when the app comes back to the screen, every 5 minutes, and 1.5 s after a change. Changes that can't be sent
+  wait on the device. They are put on top of the account's newest copy, setting by setting; for the same setting the last one wins.
+- Not synced: whether Spotlight is on (a switch per device, on the web too), subtitle style and languages.
+- Spotlight from add-on catalogs isn't shown on the TV.
 
 ## Subtitles
 
 `ui/SubtitleStyle.kt` has the style, its panel and the delay. ASS/SSA tracks are drawn by libass (`ass-media`) with their own fonts,
-positions and animation; "My style" draws them as plain text in the chosen style. Size, position, colours, boldness and
-opacity are Stremio account settings; font, edge and the ASS choice stay on the TV.
+positions and animation; "My style" draws them as plain text in the chosen style. The style and the languages are kept on the
+TV: Stremio stores them per device, not in the account.
 
 ## Updates
 
@@ -71,6 +80,8 @@ powershell -ExecutionPolicy Bypass -File scripts\build.ps1 assembleRelease
 `prepare.sh` only reads from the BetterStremio repo. Its webpack output goes to `.cache/web` here.
 Downloaded and generated files (`server.js`, `libnode.so`, the web build) are gitignored and never committed.
 `server.js` is Stremio's proprietary build, so don't redistribute APKs that contain it.
+
+Tests for the sync (against a stand-in for Stremio's API): `scripts\build.ps1 testReleaseUnitTest`.
 
 ## Install on the TV
 

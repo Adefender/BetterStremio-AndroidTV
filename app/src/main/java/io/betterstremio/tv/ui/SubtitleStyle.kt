@@ -1,5 +1,7 @@
 package io.betterstremio.tv.ui
 
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.text.style.TextOverflow
 import android.content.Context
 import android.graphics.Typeface
 import android.os.Handler
@@ -63,7 +65,7 @@ import io.github.peerless2012.ass.media.render.AssRenderer
 // How subtitles look and when they show: the style, its panel, and the delay.
 
 /**
- * Size, position, colours, opacity and boldness are account settings, shared with the other Stremio
+ * Size, position, colours, opacity and boldness are Stremio settings, kept on this device like the other Stremio
  * apps. The font, edge and whether styled (ASS) subtitles keep their own look are kept on the TV.
  */
 data class SubtitleStyle(
@@ -278,7 +280,7 @@ fun SubtitleStylePanel(style: SubtitleStyle, onStyle: (SubtitleStyle) -> Unit, d
 
 /** One setting: Left and Right step it; OK resets it when there is [onReset], else steps forward. */
 @Composable
-private fun Stepper(label: String, value: String, modifier: Modifier = Modifier, onReset: (() -> Unit)? = null, swatch: String? = null, onStep: (Int) -> Unit) {
+internal fun Stepper(label: String, value: String, modifier: Modifier = Modifier, onReset: (() -> Unit)? = null, swatch: String? = null, onStep: (Int) -> Unit) {
     var focused by remember { mutableStateOf(false) }
     Surface(
         onClick = { onReset?.invoke() ?: onStep(1) },
@@ -305,7 +307,7 @@ private fun Stepper(label: String, value: String, modifier: Modifier = Modifier,
                 Box(Modifier.size(14.dp).background(Color(parseColor(swatch, 0)), CircleShape).border(1.dp, Color.Gray, CircleShape))
                 Spacer(Modifier.width(7.dp))
             }
-            Text(if (focused) "‹  $value  ›" else value, style = Type.meta.copy(color = if (focused) Color.Black else Palette.textDim), maxLines = 1)
+            Text(if (focused) "‹  $value  ›" else value, style = Type.meta.copy(color = if (focused) Color.Black else Palette.textDim), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 170.dp))
         }
     }
 }
