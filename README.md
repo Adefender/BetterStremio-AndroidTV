@@ -4,7 +4,7 @@
 
 BetterStremio for Android TV. The app is called Lumière; its package is still `io.betterstremio.tv`.
 
-A native Android TV app for [BetterStremio](https://github.com/Adefender/BetterStremio), with the navigation and layout of Stremio's own TV app plus
+A native Android TV app for [BetterStremio](https://github.com/Adefender/Lumiere), with the navigation and layout of Stremio's own TV app plus
 BetterStremio's features: the customised Home page, Calendar and Library, all synced through your Stremio account.
 
 An unofficial fan project: not made, endorsed or supported by Stremio. It comes without add-ons or content.
@@ -134,7 +134,7 @@ GPL-3.0, see `LICENSE`. Parts of a release under other licences:
 |---|---|
 | [stremio-core](https://github.com/Stremio/stremio-core) | MIT |
 | [stremio-core-kotlin](https://github.com/Stremio/stremio-core-kotlin) | published by Stremio without a licence file |
-| [BetterStremio](https://github.com/Adefender/BetterStremio) web UI (a separate program in the APK) | GPL-2.0 |
+| [BetterStremio](https://github.com/Adefender/Lumiere) web UI (a separate program in the APK) | GPL-2.0 |
 | [Jellyfin's Media3 FFmpeg decoder](https://github.com/jellyfin/jellyfin-androidx-media) | GPL-3.0 |
 | [ass-media](https://github.com/peerless2012/ass-android) / [libass](https://github.com/libass/libass) | MIT / ISC |
 | [nodejs-mobile](https://github.com/nodejs-mobile/nodejs-mobile) | MIT |
