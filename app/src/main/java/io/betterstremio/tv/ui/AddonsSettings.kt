@@ -42,6 +42,7 @@ import com.stremio.core.types.addon.AddonDescriptor
 import com.stremio.core.types.addon.ResourcePath
 import com.stremio.core.types.addon.ResourceRequest
 import io.betterstremio.tv.BuildConfig
+import io.betterstremio.tv.ServerFile
 import io.betterstremio.tv.WebUiActivity
 import io.betterstremio.tv.core.Actions
 import io.betterstremio.tv.core.StremioCore
@@ -186,9 +187,10 @@ fun SettingsScreen() {
             }
             item {
                 val ready = server?.settings?.ready
+                val fileStatus by ServerFile.status.collectAsState()
                 SettingRow(
                     "Streaming server",
-                    if (ready != null) "Running, version ${ready.serverVersion}" else server?.settings?.error?.message ?: "Starting…",
+                    if (ready != null) "Running, version ${ready.serverVersion}" else fileStatus ?: server?.settings?.error?.message ?: "Starting…",
                 ) { ChipButton("Reload", onClick = { Actions.reloadStreamingServer() }) }
             }
             item {

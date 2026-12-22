@@ -25,8 +25,10 @@ Customize Home and two-way sync, on the real account between the TV and the web 
 
 Second-choice audio and subtitle languages: with two test videos on the TV; the add-on part only in unit tests.
 
+First start on an empty emulator: `server.js` downloaded from Stremio, checked and running.
+
 ## Not tested
-- **Updating from a real GitHub release**, and the final install step on the TV itself.
+- **The final install step of an update** on the TV itself.
 - **Choosing tracks remembered per show** from another device.
 - **The app's own streaming server with the native UI.** The official app's server held port 11470 during the tests, so
   BetterStremio used that one. Its own server starts when that port is free (official app disabled or uninstalled).
@@ -38,8 +40,6 @@ Second-choice audio and subtitle languages: with two test videos on the TV; the 
 - Add-ons are installed from the phone, PC or web UI.
 - Subtitle style and languages don't sync; that needs new synced settings in the web app too.
 - The Projectivy launcher keeps an app's old banner until it refreshes its own copy.
-- **No public releases yet.** The APK contains Stremio's proprietary `server.js`. Downloading it from Stremio on first start
-  would let the APK be published.
 - No audio delay or intro skipping in the native player.
 - While the player's controls are open they cover the lowest line of ASS subtitles; plain subtitles move up.
 - Trailers and external links open in another app.

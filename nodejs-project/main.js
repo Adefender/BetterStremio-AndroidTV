@@ -5,7 +5,7 @@
 //    injecting /android-shell.js so the UI sees a shell transport.
 // 2. Starts Stremio's own streaming server (server.js) on 127.0.0.1:11470.
 //
-// argv: node main.js <filesDir> <cacheDir>
+// argv: node main.js <filesDir> <cacheDir> <server.js, downloaded by the app (ServerFile.kt)>
 'use strict';
 
 const http = require('http');
@@ -14,6 +14,7 @@ const path = require('path');
 
 const filesDir = process.argv[2] || __dirname;
 const cacheDir = process.argv[3] || path.join(filesDir, 'cache');
+const serverPath = process.argv[4] || path.join(__dirname, 'server.js');
 
 const WEB_PORT = 11480;
 const WEB_ROOT = path.join(__dirname, 'web');
@@ -154,11 +155,19 @@ function isPortFree(port) {
     });
 }
 
-isPortFree(11470).then((free) => {
+// Appears under this name only once it is complete.
+function serverFile() {
+    return new Promise((resolve) => {
+        const look = () => fs.existsSync(serverPath) ? resolve() : setTimeout(look, 500);
+        look();
+    });
+}
+
+serverFile().then(() => isPortFree(11470)).then((free) => {
     status.serverPortBusy = !free;
     if (!free) console.error('[main] port 11470 is already in use by another app; the UI will use that server');
     try {
-        require('./server.js');
+        require(serverPath);
         console.log('[main] server.js loaded');
     } catch (e) {
         console.error('[main] failed to start server.js', e && e.stack || e);

@@ -1,9 +1,29 @@
 # Lumière
 
+![Lumière](app/src/main/res/drawable-nodpi/logo_full.png)
+
 BetterStremio for Android TV. The app is called Lumière; its package is still `io.betterstremio.tv`.
 
-A native Android TV app for [BetterStremio](../BetterStremio), with the navigation and layout of Stremio's own TV app plus
+A native Android TV app for [BetterStremio](https://github.com/Adefender/BetterStremio), with the navigation and layout of Stremio's own TV app plus
 BetterStremio's features: the customised Home page, Calendar and Library, all synced through your Stremio account.
+
+An unofficial fan project: not made, endorsed or supported by Stremio. It comes without add-ons or content.
+
+## Install
+
+You need an Android TV or box with Android 6 or newer, and a Stremio account.
+
+1. On the TV, get the APK from the [latest release](https://github.com/Adefender/BetterStremio-AndroidTV/releases/latest): open the page in a TV
+   browser, or download it on a phone or PC and copy it over with a USB stick or *Send Files to TV*.
+2. Open the file with a file manager and allow *Install unknown apps* for it when asked.
+3. Open Lumière and log in with the code it shows, at link.stremio.com or by scanning the QR code.
+4. Add-ons come from your Stremio account. Install new ones on a phone or PC; they appear on the TV.
+5. Choose the first and second languages for audio and subtitles in Settings.
+
+New versions are offered in the app. The first update asks to allow installing unknown apps for Lumière itself.
+On first start the app downloads Stremio's streaming server (4 MB) from Stremio, unless Stremio's own TV app is already running one.
+
+## What it's made of
 
 - **UI**: Kotlin and Jetpack Compose for TV. Original code; nothing is taken from the official app.
 - **Core**: Stremio's open-source [stremio-core-kotlin](https://github.com/Stremio/stremio-core-kotlin) (account, add-ons,
@@ -11,6 +31,7 @@ BetterStremio's features: the customised Home page, Calendar and Library, all sy
 - **Player**: ExoPlayer (Media3 1.9) with the TV's hardware decoders, plus Jellyfin's FFmpeg audio decoders.
 - **Streaming server**: Stremio's `server.js` on [nodejs-mobile](https://github.com/nodejs-mobile/nodejs-mobile) v18.20.4.
   It starts only when no other Stremio server answers on port 11470 (the official TV app keeps one running).
+  It isn't open source, so neither this repo nor the APK contains it: `ServerFile.kt` downloads it from Stremio and checks its SHA-256.
 - **Web UI**: the full BetterStremio web app is still inside (Settings → Web UI), for anything the native UI doesn't have.
 
 ## How it fits together
@@ -55,7 +76,7 @@ Settings has a first and a second choice for audio and for subtitles (Stremio's 
 `core/Updater.kt` reads the latest GitHub release of `Adefender/BetterStremio-AndroidTV` (`UPDATE_URL` in `app/build.gradle.kts`), at start
 and from Settings. To release: raise `versionName`, build, and attach the APK to a release tagged `v<versionName>`.
 Every release must be signed with the same key (`~/.android/debug.keystore` on this machine): **back it up**.
-The releases must be public, so `server.js` has to come out of the APK first (see `NOTES.md`).
+Before a release, `scripts/prepare.sh --rebuild-web` with BetterStremio pushed: the web UI is built from its published commit.
 
 To test: `-PappVersion=0.1.9 -PupdateUrl=http://localhost:8099/latest -PdevHooks=true`. The last one also allows
 `adb shell am start -n io.betterstremio.tv/.MainActivity --es play <video URL>`.
@@ -72,8 +93,8 @@ Requirements: JDK 17, Android SDK (platform 36, build-tools, NDK 27.2.12479018, 
 BetterStremio repo with `node_modules` installed. On this machine all of these live in `M:\AndroidDev`.
 
 ```bash
-# Git Bash: downloads server.js + nodejs-mobile, builds the web UI, assembles assets
-scripts/prepare.sh                # add --rebuild-web after changing BetterStremio
+# Git Bash: downloads nodejs-mobile, builds the web UI, assembles assets
+scripts/prepare.sh                # add --rebuild-web after pushing BetterStremio
 ```
 ```powershell
 # PowerShell: builds app\build\outputs\apk\release\app-release.apk
@@ -81,17 +102,15 @@ powershell -ExecutionPolicy Bypass -File scripts\build.ps1 assembleRelease
 ```
 
 `prepare.sh` only reads from the BetterStremio repo. Its webpack output goes to `.cache/web` here.
-Downloaded and generated files (`server.js`, `libnode.so`, the web build) are gitignored and never committed.
-`server.js` is Stremio's proprietary build, so don't redistribute APKs that contain it.
+Downloaded and generated files (`libnode.so`, the web build) are gitignored and never committed.
 
 Tests for the sync (against a stand-in for Stremio's API): `scripts\build.ps1 testReleaseUnitTest`.
 
-## Install on the TV
+## Install with adb
 
-Use the release APK (about 96 MB; arm64-v8a, armeabi-v7a and x86_64). Debug builds are much slower on a TV. It is signed with
-this machine's debug key, so updates must be built here too.
+Use the release build; debug builds are much slower on a TV. It is signed with this machine's debug key, so updates must be built here too.
 
-**With adb** (TV: Settings → Device Preferences → About → press *Build* 7× → Developer options → enable *USB/Network debugging*):
+TV: Settings → Device Preferences → About → press *Build* 7× → Developer options → enable *USB/Network debugging*:
 
 ```powershell
 M:\AndroidDev\sdk\platform-tools\adb.exe connect <TV-IP>:5555
@@ -103,11 +122,22 @@ The last command compiles the app ahead of time. Run it after every install: on 
 
 The TV asks you to allow the debugging connection the first time.
 
-**With a file manager**: copy `app-release.apk` to a USB stick (or use *Send Files to TV*), open it on the TV with a file manager
-(e.g. *File Commander*/*X-plore*), and allow *Install unknown apps* for that file manager when asked.
-
-Lumière then appears in the TV's app row. Log in with the code it shows, at link.stremio.com or by scanning the QR code.
-
 ## Status
 
 See `NOTES.md`.
+
+## Licence
+
+GPL-3.0, see `LICENSE`. Parts of a release under other licences:
+
+| Part | Licence |
+|---|---|
+| [stremio-core](https://github.com/Stremio/stremio-core) | MIT |
+| [stremio-core-kotlin](https://github.com/Stremio/stremio-core-kotlin) | published by Stremio without a licence file |
+| [BetterStremio](https://github.com/Adefender/BetterStremio) web UI (a separate program in the APK) | GPL-2.0 |
+| [Jellyfin's Media3 FFmpeg decoder](https://github.com/jellyfin/jellyfin-androidx-media) | GPL-3.0 |
+| [ass-media](https://github.com/peerless2012/ass-android) / [libass](https://github.com/libass/libass) | MIT / ISC |
+| [nodejs-mobile](https://github.com/nodejs-mobile/nodejs-mobile) | MIT |
+| AndroidX, Media3, Compose, Coil | Apache-2.0 |
+
+Stremio is a trademark of its owner.
