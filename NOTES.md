@@ -19,7 +19,7 @@ Also tested on 2026-12-22:
 - ASS subtitles: signs, moving and rotated text, karaoke and speech together, embedded fonts, size, delay, "My style", plain SRT.
 - Automatic choice of the audio and subtitle language from the settings.
 - Spotlight, Featured rows, Week and Countdowns, the loading logo.
-- Updating: the prompt and permission screen on the TV; the whole update (0.1.9 to 0.2.0) on the emulator only.
+- Updating: the whole update from the GitHub release (0.5.0 to 0.5.1) on the emulator; on the TV up to the offer and the permission screen.
 
 Customize Home and two-way sync, on the real account between the TV and the web app: move, rename, hide, layout, card size and shape.
 
