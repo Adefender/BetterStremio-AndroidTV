@@ -413,6 +413,14 @@ fun PlayerScreen(screen: Screen.Play) {
         panel = next
     }
 
+    fun togglePlay() {
+        exo.playWhenReady = !exo.playWhenReady
+        touch()
+    }
+    // OK pressed while the controls were hidden: focus moves to the play button before the key is
+    // released, and the rest of that press must not click it.
+    var okHeld by remember { mutableStateOf(false) }
+
     Box(
         Modifier
             .fillMaxSize()
@@ -424,9 +432,13 @@ fun PlayerScreen(screen: Screen.Play) {
                     if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) goBack()
                     return@onPreviewKeyEvent true
                 }
+                if (okHeld && event.key.isOk) {
+                    if (event.type == KeyEventType.KeyUp) okHeld = false
+                    if (event.type == KeyEventType.KeyUp || event.nativeKeyEvent.repeatCount > 0) return@onPreviewKeyEvent true
+                }
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when (event.key.nativeKeyCode) {
-                    AndroidKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, AndroidKeyEvent.KEYCODE_SPACE -> { exo.playWhenReady = !exo.playWhenReady; touch(); true }
+                    AndroidKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, AndroidKeyEvent.KEYCODE_SPACE -> { togglePlay(); true }
                     AndroidKeyEvent.KEYCODE_MEDIA_PLAY -> { exo.playWhenReady = true; touch(); true }
                     AndroidKeyEvent.KEYCODE_MEDIA_PAUSE -> { exo.playWhenReady = false; touch(); true }
                     AndroidKeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { seekBy(SEEK_STEP_MS * 3); true }
@@ -436,7 +448,13 @@ fun PlayerScreen(screen: Screen.Play) {
                             when (event.key) {
                                 Key.DirectionLeft -> { seekFocused = true; seekBy(-SEEK_STEP_MS); true }
                                 Key.DirectionRight -> { seekFocused = true; seekBy(SEEK_STEP_MS); true }
-                                Key.DirectionCenter, Key.Enter, Key.DirectionUp, Key.DirectionDown -> {
+                                Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                                    seekFocused = false
+                                    okHeld = true
+                                    togglePlay()
+                                    true
+                                }
+                                Key.DirectionUp, Key.DirectionDown -> {
                                     seekFocused = false
                                     touch()
                                     true
@@ -496,13 +514,10 @@ fun PlayerScreen(screen: Screen.Play) {
                 ) {
                     Text(screen.title, style = Type.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.height(14.dp))
-                    SeekBar(position, duration, onSeek = { seekBy(it) }, modifier = Modifier.focusRequester(seekFocus))
+                    SeekBar(position, duration, onSeek = { seekBy(it) }, onOk = { togglePlay() }, modifier = Modifier.focusRequester(seekFocus))
                     Spacer(Modifier.height(16.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        ControlButton(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, Modifier.focusRequester(playFocus)) {
-                            exo.playWhenReady = !exo.playWhenReady
-                            touch()
-                        }
+                        ControlButton(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, Modifier.focusRequester(playFocus)) { togglePlay() }
                         if (nextVideo != null) {
                             ControlButton(Icons.Filled.SkipNext) {
                                 val meta = core?.metaItem?.ready
@@ -686,8 +701,10 @@ fun formatTime(ms: Long): String {
     return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
 }
 
+private val Key.isOk get() = this == Key.DirectionCenter || this == Key.Enter || this == Key.NumPadEnter
+
 @Composable
-private fun SeekBar(position: Long, duration: Long, onSeek: (Long) -> Unit, modifier: Modifier = Modifier) {
+private fun SeekBar(position: Long, duration: Long, onSeek: (Long) -> Unit, onOk: () -> Unit, modifier: Modifier = Modifier) {
     var focused by remember { mutableStateOf(false) }
     val fraction = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
     Box(
@@ -697,6 +714,10 @@ private fun SeekBar(position: Long, duration: Long, onSeek: (Long) -> Unit, modi
             .onFocusChanged { focused = it.isFocused }
             .onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                if (event.key.isOk) {
+                    if (event.nativeKeyEvent.repeatCount == 0) onOk()
+                    return@onPreviewKeyEvent true
+                }
                 when (event.key) {
                     Key.DirectionLeft -> { onSeek(-SEEK_STEP_MS); true }
                     Key.DirectionRight -> { onSeek(SEEK_STEP_MS); true }
