@@ -27,17 +27,22 @@ Second-choice audio and subtitle languages: with two test videos on the TV; the 
 
 First start on an empty emulator: `server.js` downloaded from Stremio, checked and running.
 
+Add-ons (0.6.0), on the emulator with stand-in add-ons: installing from Community and from the phone page, configuring by QR code
+(the add-on is read again afterwards), uninstalling. Requests to add-ons when playback starts, which subtitles and MyAnimeList
+tracking need (0.5.3), the same way.
+
 ## Not tested
+- **The phone page from a real phone**, and signing in to MyAnimeList through it.
 - **The final install step of an update** on the TV itself.
 - **Choosing tracks remembered per show** from another device.
 - **The app's own streaming server with the native UI.** The official app's server held port 11470 during the tests, so
   BetterStremio used that one. Its own server starts when that port is free (official app disabled or uninstalled).
 - **Torrent streams without debrid**, 4K, HEVC, HDR, DTS and TrueHD on this TV.
 - **Add-on subtitles** (OpenSubtitles) in the native player, and the end-of-episode change to the next one.
-- **Uninstalling add-ons, logging out, changing languages** from the TV.
+- **Logging out, changing languages** from the TV.
 
 ## Gaps
-- Add-ons are installed from the phone, PC or web UI.
+- Add-ons can't be reordered on the TV.
 - Subtitle style and languages don't sync; that needs new synced settings in the web app too.
 - The Projectivy launcher keeps an app's old banner until it refreshes its own copy.
 - No audio delay or intro skipping in the native player.

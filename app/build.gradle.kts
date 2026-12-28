@@ -16,7 +16,7 @@ android {
         minSdk = 23
         targetSdk = 36
         // For a release, change only the name; the code follows from it (0.2.0 -> 200).
-        versionName = (findProperty("appVersion") as String?) ?: "0.5.3"
+        versionName = (findProperty("appVersion") as String?) ?: "0.6.0"
         versionCode = versionName!!.split('.').map { it.toInt() }.let { (major, minor, patch) -> major * 10_000 + minor * 100 + patch }
         // Where the app looks for updates. -PupdateUrl and -PdevHooks=true are for testing.
         buildConfigField("String", "UPDATE_URL", "\"${findProperty("updateUrl") ?: "https://api.github.com/repos/Adefender/BetterStremio-AndroidTV/releases/latest"}\"")
@@ -113,6 +113,8 @@ dependencies {
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.3.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     debugImplementation("androidx.compose.ui:ui-tooling")
+    // QR codes for the phone.
+    implementation("com.google.zxing:core:3.5.3")
     implementation("androidx.appcompat:appcompat:1.7.1")
     implementation("androidx.webkit:webkit:1.14.0")
     implementation("androidx.media3:media3-exoplayer:$media3")

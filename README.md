@@ -45,6 +45,7 @@ MainActivity          login, screen stack, Back
 core/StremioCore      stremio-core state as Compose state; storage in files/core-storage
 core/AccountSync      BetterStremio settings (library item "betterstremio:settings") and Stremio's catalog order
 core/HomeLayout       turns both into Home rows
+core/Addons           installing, updating and removing add-ons; core/PhonePage serves the page for the phone
 core/CalendarData     episodes from Cinemeta, 100 shows per request
 WebUiActivity         the web app in a WebView (ShellBridge, MpvPlayer, nodejs-project/)
 ```
@@ -70,6 +71,14 @@ TV: Stremio stores them per device, not in the account.
 
 Settings has a first and a second choice for audio and for subtitles (Stremio's own settings, per device). Subtitles are chosen by
 `core/Languages.kt`: first language in the file, first language from an add-on, then the second language the same way.
+
+## Add-ons
+
+The Addons page lists the installed add-ons and Stremio's catalogs of others. Add-ons are configured on a phone:
+
+- **Configure** shows a QR code of the add-on's own page (settings, signing in again). Afterwards the TV reads the add-on again.
+- **Add with phone** shows a QR code of a page on the TV itself, for pasting an add-on's link. The phone has to be on the same
+  network. The page exists only while the code is on screen and answers only under the random path in the code.
 
 ## Updates
 
@@ -137,6 +146,7 @@ GPL-3.0, see `LICENSE`. Parts of a release under other licences:
 | [BetterStremio](https://github.com/Adefender/Lumiere) web UI (a separate program in the APK) | GPL-2.0 |
 | [Jellyfin's Media3 FFmpeg decoder](https://github.com/jellyfin/jellyfin-androidx-media) | GPL-3.0 |
 | [ass-media](https://github.com/peerless2012/ass-android) / [libass](https://github.com/libass/libass) | MIT / ISC |
+| [ZXing](https://github.com/zxing/zxing) (QR codes) | Apache-2.0 |
 | [nodejs-mobile](https://github.com/nodejs-mobile/nodejs-mobile) | MIT |
 | AndroidX, Media3, Compose, Coil | Apache-2.0 |
 
