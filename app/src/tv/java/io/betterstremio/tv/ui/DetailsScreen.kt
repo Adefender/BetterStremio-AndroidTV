@@ -57,6 +57,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
@@ -151,27 +152,27 @@ fun DetailsScreen(screen: Screen.Details) {
         Column(
             Modifier
                 .fillMaxSize()
-                .padding(start = 48.dp, top = 28.dp),
+                .padding(start = 48.dp, top = 32.dp),
         ) {
             val logo = meta.logo ?: metahubLogo(meta.id)
             if (logo != null) {
-                PosterImage(logo, Modifier.height(64.dp).width(260.dp), ContentScale.Fit, placeholder = Color.Transparent)
-                Spacer(Modifier.height(14.dp))
+                PosterImage(logo, Modifier.height(76.dp).width(300.dp), ContentScale.Fit, placeholder = Color.Transparent, alignment = Alignment.CenterStart)
+                Spacer(Modifier.height(12.dp))
             }
-            Text("${meta.name}${meta.releaseInfo?.let { " ($it)" } ?: ""}", style = Type.rowTitle.copy(fontSize = androidx.compose.ui.unit.TextUnit(22f, androidx.compose.ui.unit.TextUnitType.Sp)))
+            Text("${meta.name}${meta.releaseInfo?.let { " ($it)" } ?: ""}", style = Type.rowTitle.copy(fontSize = 24.sp), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(end = 48.dp))
             Spacer(Modifier.height(8.dp))
             val info = selectedVideo ?: focusedVideo?.takeIf { isSeries }
             if (info != null) {
-                Text(episodeLine(info), style = Type.meta)
+                Text(episodeLine(info), style = DetailsLine, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(end = 48.dp))
                 info.overview?.takeIf { it.isNotBlank() }?.let {
                     Spacer(Modifier.height(8.dp))
-                    Text(it, style = Type.body.copy(color = Palette.textDim), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(640.dp))
+                    Text(it, style = DetailsText, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(DetailsTextWidth))
                 }
             } else {
-                MetaLine(metaTile(meta))
+                MetaLine(metaTile(meta), DetailsLine)
                 meta.description?.takeIf { it.isNotBlank() }?.let {
                     Spacer(Modifier.height(8.dp))
-                    Text(it, style = Type.body.copy(color = Palette.textDim), maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(640.dp))
+                    Text(it, style = DetailsText, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(DetailsTextWidth))
                 }
             }
 
@@ -193,16 +194,21 @@ fun DetailsScreen(screen: Screen.Details) {
                     },
                 )
             }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(20.dp))
             ActionsRow(meta, onTrailer = {
                 val trailer = meta.trailerStreams.firstOrNull()?.youTube?.ytId
                 if (trailer != null) openExternal(context, "https://www.youtube.com/watch?v=$trailer")
                 else Toast.makeText(context, "No trailer", Toast.LENGTH_SHORT).show()
             })
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(28.dp))
         }
     }
 }
+
+// Sizes of Stremio's TV app, for reading from the sofa.
+private val DetailsLine = Type.meta.copy(fontSize = 15.sp, color = Palette.text)
+private val DetailsText = Type.body.copy(fontSize = 15.sp, lineHeight = 18.sp, color = Palette.textDim)
+private val DetailsTextWidth = 720.dp
 
 private fun Stream.externalUrl(): String? = external?.let { it.androidTvUrl?.takeIf { u -> u.isNotBlank() } ?: it.externalUrl?.takeIf { u -> u.isNotBlank() } }
     ?: youTube?.ytId?.let { "https://www.youtube.com/watch?v=$it" }
@@ -389,19 +395,19 @@ private fun StreamCard(stream: Stream, onClick: () -> Unit, modifier: Modifier =
             focusedContainerColor = Palette.surfaceHigh,
         ),
     ) {
-        Row(Modifier.fillMaxSize().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 stream.name?.takeIf { it.isNotBlank() } ?: "Stream",
                 style = Type.label,
                 maxLines = 4,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.width(96.dp),
+                modifier = Modifier.width(76.dp),
             )
             Spacer(Modifier.width(12.dp))
             Text(
                 stream.description?.takeIf { it.isNotBlank() } ?: "",
-                style = Type.small.copy(color = Palette.text),
-                maxLines = 6,
+                style = Type.small.copy(color = Palette.text, fontSize = 12.sp, lineHeight = 14.5.sp),
+                maxLines = 8,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )

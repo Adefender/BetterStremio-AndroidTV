@@ -301,7 +301,7 @@ private fun artRequest(context: android.content.Context, tile: Tile, art: ArtFad
 
 private val SpotlightArt = ArtFade("spotlight-1", 1280, 528, Shade(listOf(0.94f, 0.55f, 0f), listOf(0f, 0.36f, 0.68f), 0.55f, 1f))
 private val FeaturedArt = ArtFade("featured-1", 1152, 363, Shade(listOf(0.82f, 0.55f, 0f), listOf(0f, 0.36f, 0.68f), 0.55f, 0.6f))
-private val DetailsFade = ArtFade("details-1", 1280, 720, Shade(listOf(0.92f, 0.55f, 0.25f), listOf(0f, 0.55f, 1f), 0.45f, 0.9f))
+private val DetailsFade = ArtFade("details-1-dark", 1280, 720, Shade(listOf(0.78f, 0.78f, 0.78f), listOf(0f, 0.5f, 1f), 0.5f, 0f))
 
 /** A title page's backdrop, darkened for the text and controls over it. */
 @Composable

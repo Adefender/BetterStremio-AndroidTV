@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -84,6 +85,7 @@ fun PosterImage(
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
     placeholder: Color = Palette.surface,
+    alignment: Alignment = Alignment.Center,
 ) {
     val context = LocalContext.current
     if (url.isNullOrBlank()) {
@@ -94,6 +96,7 @@ fun PosterImage(
         model = remember(url) { ImageRequest.Builder(context).data(url).crossfade(150).build() },
         contentDescription = null,
         contentScale = contentScale,
+        alignment = alignment,
         modifier = modifier.background(placeholder),
     )
 }
@@ -234,7 +237,7 @@ fun ImdbBadge() {
 }
 
 @Composable
-fun MetaLine(tile: Tile) {
+fun MetaLine(tile: Tile, style: TextStyle = Type.meta) {
     val parts = buildList {
         tile.runtime?.let { add(it) }
         tile.releaseInfo?.let { add(it) }
@@ -242,12 +245,12 @@ fun MetaLine(tile: Tile) {
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         parts.forEachIndexed { index, part ->
-            if (index > 0) Text("  •  ", style = Type.meta)
-            Text(part, style = Type.meta)
+            if (index > 0) Text("  •  ", style = style)
+            Text(part, style = style)
         }
         tile.rating?.let { rating ->
-            if (parts.isNotEmpty()) Text("  •  ", style = Type.meta)
-            Text(rating, style = Type.meta)
+            if (parts.isNotEmpty()) Text("  •  ", style = style)
+            Text(rating, style = style)
             Spacer(Modifier.width(6.dp))
             ImdbBadge()
         }
