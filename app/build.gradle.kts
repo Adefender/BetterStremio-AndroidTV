@@ -48,7 +48,7 @@ android {
         create("phone") {
             applicationId = "io.betterstremio.phone"
             minSdk = 26
-            release("0.1.0", "$releases?per_page=50", "phone-v")
+            release("0.1.1", "$releases?per_page=50", "phone-v")
         }
     }
 
