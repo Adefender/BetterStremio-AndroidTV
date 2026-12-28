@@ -13,7 +13,7 @@ An unofficial fan project: not made, endorsed or supported by Stremio. It comes 
 
 You need an Android TV or box with Android 6 or newer, and a Stremio account.
 
-1. On the TV, get the APK from the [latest release](https://github.com/Adefender/BetterStremio-AndroidTV/releases/latest): open the page in a TV
+1. On the TV, get the APK from the [latest release](https://github.com/Adefender/Lumiere-AndroidTV/releases/latest): open the page in a TV
    browser, or download it on a phone or PC and copy it over with a USB stick or *Send Files to TV*.
 2. Open the file with a file manager and allow *Install unknown apps* for it when asked.
 3. Open Lumière and log in with the code it shows, at link.stremio.com or by scanning the QR code.
@@ -82,7 +82,7 @@ The Addons page lists the installed add-ons and Stremio's catalogs of others. Ad
 
 ## Updates
 
-`core/Updater.kt` reads the latest GitHub release of `Adefender/BetterStremio-AndroidTV` (`UPDATE_URL` in `app/build.gradle.kts`), at start
+`core/Updater.kt` reads the latest GitHub release of `Adefender/Lumiere-AndroidTV` (`UPDATE_URL` in `app/build.gradle.kts`), at start
 and from Settings. To release: raise `versionName`, build, and attach the APK to a release tagged `v<versionName>`.
 Every release must be signed with the same key (`~/.android/debug.keystore` on this machine): **back it up**.
 Before a release, `scripts/prepare.sh --rebuild-web` with BetterStremio pushed: the web UI is built from its published commit.

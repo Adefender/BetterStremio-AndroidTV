@@ -19,7 +19,7 @@ android {
         versionName = (findProperty("appVersion") as String?) ?: "0.6.0"
         versionCode = versionName!!.split('.').map { it.toInt() }.let { (major, minor, patch) -> major * 10_000 + minor * 100 + patch }
         // Where the app looks for updates. -PupdateUrl and -PdevHooks=true are for testing.
-        buildConfigField("String", "UPDATE_URL", "\"${findProperty("updateUrl") ?: "https://api.github.com/repos/Adefender/BetterStremio-AndroidTV/releases/latest"}\"")
+        buildConfigField("String", "UPDATE_URL", "\"${findProperty("updateUrl") ?: "https://api.github.com/repos/Adefender/Lumiere-AndroidTV/releases/latest"}\"")
         buildConfigField("boolean", "DEV_HOOKS", "${findProperty("devHooks") ?: false}")
 
         ndk {
