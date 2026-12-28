@@ -125,13 +125,13 @@ object HomeRows {
         val catalogRows = coreCatalogs.map { catalog ->
             val entry = synced["Board|${catalog.transportUrl}|${catalog.type}|${catalog.id}"]
             val key = entry?.value?.key ?: "catalog:${catalog.addonId}:${catalog.type}:${catalog.id}"
-            val local = if (entry == null) layout.catalogs[key] else null
+            val local = if (entry == null || coreLosesKey(key)) layout.catalogs[key] else null
             val default = defaultTitle(catalog.name, catalog.type)
             HomeRowInfo(
                 key = key,
-                title = (if (entry != null) entry.value.title else local?.title) ?: default,
+                title = local?.title ?: entry?.value?.title ?: default,
                 defaultTitle = default,
-                hidden = if (entry != null) entry.value.hidden else local?.hidden == true,
+                hidden = local?.hidden == true || entry?.value?.hidden == true,
                 layout = layout.layoutFor(key),
                 boardIndex = catalog.index,
                 inCalendar = key in layout.calendarRows,
@@ -155,12 +155,20 @@ object HomeRows {
             emptyList()
         }
 
-        val defaultOrder = placeBuiltins(catalogRows.map { it.key }, builtinRows.map { it.key }, layout.order)
+        val placed = catalogRows.map { it.key }.filter { coreLosesKey(it) && it in layout.order }
+        val defaultOrder = placeBuiltins(catalogRows.map { it.key } - placed.toSet(), builtinRows.map { it.key } + placed, layout.order)
         // Without Stremio's synced order, the saved one decides for catalogs too.
         val order = if (catalogRows.any { it.key !in synced }) applySavedOrder(defaultOrder, layout.order) else defaultOrder
         val byKey = (catalogRows + builtinRows).associateBy { it.key }
         return order.mapNotNull { byKey[it] }
     }
+
+    /**
+     * stremio-core joins the parts of a catalog's key with "|" and splits it there again, so on the web and phone it
+     * can't find the settings of catalogs with "|" in their address, as Torrentio's have. Title, visibility and place of
+     * those rows are in the home layout instead, in all apps.
+     */
+    fun coreLosesKey(key: String) = key.startsWith("Board|") && key.count { it == '|' } > 3
 
     fun defaultTitle(name: String, type: String): String {
         val typeLabel = when (type) {

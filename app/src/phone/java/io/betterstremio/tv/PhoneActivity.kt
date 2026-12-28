@@ -29,8 +29,10 @@ import androidx.media3.session.MediaSession
 import io.betterstremio.tv.core.Updater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import kotlin.math.roundToInt
@@ -48,6 +50,9 @@ class PhoneActivity : WebUiActivity() {
     private var inPlayer = false
     private var slideFrom = 0f
     private var updateDialog: AlertDialog? = null
+    private var updates: Job? = null
+    private var updateAsked = false
+    private var resumed = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -90,8 +95,14 @@ class PhoneActivity : WebUiActivity() {
 
     override fun onWebUiReady() {
         passInsets()
-        scope.launch { Updater.state.collect(::showUpdate) }
-        Updater.checkInBackground(this)
+        if (updates != null) return
+        updates = scope.launch {
+            launch { Updater.state.collect(::showUpdate) }
+            while (true) {
+                if (resumed) Updater.checkInBackground(this@PhoneActivity)
+                delay(10 * 60_000L)
+            }
+        }
     }
 
     // ------------------------------------------------------------------ player
@@ -103,6 +114,7 @@ class PhoneActivity : WebUiActivity() {
         setFullscreen(now)
         if (!now) window.attributes = window.attributes.apply { screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE }
         updatePictureInPicture()
+        if (!now) offerUpdate()
     }
 
     /** The page's fullscreen button turns the player between landscape and portrait. */
@@ -133,6 +145,11 @@ class PhoneActivity : WebUiActivity() {
                 else -> player.togglePause()
             }
             "phone-slide" -> slide(args.optString(1), args.optString(2), args.optDouble(3, 0.0).toFloat())
+            "check-for-updates" -> {
+                updateAsked = true
+                Updater.forgetPostponed(this)
+                Updater.check(this)
+            }
             else -> return super.onShellMethod(method, args)
         }
         return true
@@ -162,11 +179,11 @@ class PhoneActivity : WebUiActivity() {
 
     private val hideHint = Runnable { hint.visibility = View.GONE }
 
-    private fun showHint(text: String) {
+    private fun showHint(text: String, millis: Long = 800) {
         hint.text = text
         hint.visibility = View.VISIBLE
         handler.removeCallbacks(hideHint)
-        handler.postDelayed(hideHint, 800)
+        handler.postDelayed(hideHint, millis)
     }
 
     // ------------------------------------------------------------------ picture-in-picture
@@ -212,8 +229,32 @@ class PhoneActivity : WebUiActivity() {
 
     // ------------------------------------------------------------------ updates
 
+    override fun onResume() {
+        super.onResume()
+        resumed = true
+        if (updates == null) return
+        Updater.checkInBackground(this)
+        offerUpdate()
+    }
+
+    override fun onPause() {
+        resumed = false
+        super.onPause()
+    }
+
+    /** Again for an update that was found while a video played, or that waited for Android's permission. */
+    private fun offerUpdate() {
+        val state = Updater.state.value
+        if (state is Updater.State.Available && updateDialog?.isShowing != true) showUpdate(state)
+    }
+
     private fun showUpdate(state: Updater.State) {
+        // Only who asked wants to hear that there is nothing new, or that the check failed.
+        val asked = updateAsked
+        if (state !is Updater.State.Checking) updateAsked = false
         when (state) {
+            is Updater.State.Checking -> if (asked) showHint("Checking for updates…")
+            is Updater.State.UpToDate -> if (asked) showHint("${BuildConfig.VERSION_NAME} is the latest version", 2500)
             is Updater.State.Available -> if (!inPlayer && !Updater.isPostponed(this, state.release)) {
                 updateDialog?.dismiss()
                 updateDialog = AlertDialog.Builder(this)
@@ -222,8 +263,8 @@ class PhoneActivity : WebUiActivity() {
                     .setPositiveButton("Update") { _, _ ->
                         if (Updater.canInstall(this)) Updater.install(this, state.release)
                         else {
-                            // Offered again at the next start, once Android allows it.
-                            showHint("Allow Lumière to install updates, then reopen it")
+                            // Offered again on the way back.
+                            showHint("Allow Lumière to install updates, then come back", 2500)
                             Updater.openInstallPermission(this)
                         }
                     }
@@ -231,7 +272,7 @@ class PhoneActivity : WebUiActivity() {
                     .show()
             }
             is Updater.State.Downloading -> showHint("Downloading ${state.release.version}: ${(state.progress * 100).toInt()}%")
-            is Updater.State.Failed -> showHint(state.message)
+            is Updater.State.Failed -> showHint(state.message, 2500)
             else -> Unit
         }
     }

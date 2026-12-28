@@ -197,4 +197,34 @@ class AccountSyncTest {
         val after = HomeLayoutState.parse(AccountSync.prefs.value.betterStremio[HomeLayoutState.STORAGE_KEY])
         assertEquals(moved, HomeRows.all(after, AccountSync.prefs.value, core, true, "Continue Watching").map { it.key })
     }
+
+    /** stremio-core can't keep the settings of catalogs with "|" in their address, so the layout has them. */
+    @Test fun rowsTheCoreLosesLiveInTheLayout() {
+        val tio = "Board|https://tio.test/sort=size|torbox=K/manifest.json|other|tb"
+        addons = JSONArray("""[
+            {"transportUrl":"https://aa.test/manifest.json","manifest":{"id":"aa","resources":["catalog"],"catalogs":[{"type":"movie","id":"m1","name":"M"},{"type":"series","id":"s1","name":"S"}]}},
+            {"transportUrl":"https://tio.test/sort=size|torbox=K/manifest.json","manifest":{"id":"tio","resources":["catalog"],"catalogs":[{"type":"other","id":"tb","name":"TorBox"}]}}]""")
+        user = user(true, "[1,2,-3]")
+        sync()
+        val core = AccountSync.prefs.value.boardCatalogs.mapIndexed { i, c -> CoreBoardCatalog(i, c.transportUrl, c.addonId, c.type, c.id, c.name) }
+        fun rows() = HomeRows.all(HomeLayoutState.parse(AccountSync.prefs.value.betterStremio[HomeLayoutState.STORAGE_KEY]), AccountSync.prefs.value, core, false, "").filter { it.boardIndex != null }
+        fun row() = rows().first { it.key == tio }
+        assertTrue("hidden in the account", row().hidden)
+        HomeEdits.setHidden(tio, false)
+        assertFalse(row().hidden)
+        HomeEdits.setHidden(tio, true)
+        HomeEdits.setTitle(tio, "Mine")
+        HomeEdits.move(listOf(tio, m1, s1), tio)
+        sync()
+        assertTrue(row().hidden)
+        assertEquals("Mine", row().title)
+        assertEquals(tio, rows().first().key)
+        assertTrue(layout().getJSONObject("catalogs").getJSONObject(tio).getBoolean("hidden"))
+        assertEquals("the web could not show it again otherwise", """[[3,"Mine"],1,2]""", board().getJSONArray("board").toString())
+        // Moved on the web, which leaves the account's order as it was.
+        item = settingsItem("""{"version":1,"order":["$m1","$tio","$s1"],"catalogs":{"$tio":{"hidden":false}}}""", "2090-01-01T00:00:00.000Z")
+        sync()
+        assertEquals(listOf(m1, tio, s1), rows().map { it.key })
+        assertFalse(row().hidden)
+    }
 }

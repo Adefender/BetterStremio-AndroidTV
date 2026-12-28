@@ -17,15 +17,17 @@ object HomeEdits {
     }
 
     fun setHidden(key: String, hidden: Boolean) {
-        if (isSynced(key)) AccountSync.editBoard { order -> order.map { if (it.key == key) it.copy(hidden = hidden) else it } }
-        else edit { json -> json.config(key).put("hidden", hidden) }
+        val lost = HomeRows.coreLosesKey(key)
+        if (!isSynced(key) || lost) edit { json -> json.config(key).put("hidden", hidden) }
+        // Hidden in the account, the web app couldn't show such a row again.
+        if (isSynced(key)) AccountSync.editBoard { order -> order.map { if (it.key == key) it.copy(hidden = hidden && !lost) else it } }
     }
 
     /** Null goes back to the row's own title. */
     fun setTitle(key: String, title: String?) {
         val value = title?.trim()?.takeIf { it.isNotEmpty() }
+        if (!isSynced(key) || HomeRows.coreLosesKey(key)) edit { json -> json.config(key).put("title", value ?: JSONObject.NULL) }
         if (isSynced(key)) AccountSync.editBoard { order -> order.map { if (it.key == key) it.copy(title = value) else it } }
-        else edit { json -> json.config(key).put("title", value ?: JSONObject.NULL) }
     }
 
     fun setLayout(key: String, layout: RowLayout) = edit { json ->

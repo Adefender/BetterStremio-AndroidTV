@@ -45,18 +45,22 @@ object Updater {
     }
 
     private const val TAG = "Updater"
-    private const val CHECK_INTERVAL_MS = 12 * 3600_000L
+    private const val CHECK_INTERVAL_MS = 3600_000L
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val _state = MutableStateFlow<State>(State.Idle)
     val state: StateFlow<State> = _state
 
     private fun prefs(context: Context) = context.getSharedPreferences("updates", Context.MODE_PRIVATE)
 
-    /** The quiet check at start-up, at most twice a day while there is nothing new. */
+    /** The quiet check while the app is open, at most once an hour while there is nothing new. Call it often. */
     fun checkInBackground(context: Context) {
         val last = prefs(context).getLong("checkedAt", 0)
-        if (_state.value == State.Idle && System.currentTimeMillis() - last > CHECK_INTERVAL_MS) check(context, quiet = true)
+        val waiting = _state.value == State.Idle || _state.value == State.UpToDate
+        if (waiting && isDue(last, System.currentTimeMillis())) check(context, quiet = true)
     }
+
+    /** A clock that was set back must not stop the checks. */
+    internal fun isDue(last: Long, now: Long) = now - last !in 0..CHECK_INTERVAL_MS
 
     fun check(context: Context, quiet: Boolean = false) {
         val app = context.applicationContext
@@ -81,6 +85,9 @@ object Updater {
 
     /** Whether the viewer said "Later" to [release] at start-up. */
     fun isPostponed(context: Context, release: Release) = prefs(context).getString("postponed", null) == release.version
+
+    /** Offers a postponed release again, for a viewer who asks for updates. */
+    fun forgetPostponed(context: Context) = prefs(context).edit().remove("postponed").apply()
 
     fun postpone(context: Context, release: Release) = prefs(context).edit().putString("postponed", release.version).apply()
 

@@ -27,12 +27,18 @@ import androidx.compose.ui.zIndex
 import androidx.tv.material3.Text
 import io.betterstremio.tv.BuildConfig
 import io.betterstremio.tv.core.Updater
+import kotlinx.coroutines.delay
 
 /** Offers a new version when the app starts. "Later" keeps quiet until the next one. */
 @Composable
 fun UpdatePrompt() {
     val context = LocalContext.current
-    LaunchedEffect(Unit) { Updater.checkInBackground(context) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            Updater.checkInBackground(context)
+            delay(10 * 60_000L)
+        }
+    }
     val state by Updater.state.collectAsState()
     var closed by remember { mutableStateOf(false) }
     val note = when (val current = state) {

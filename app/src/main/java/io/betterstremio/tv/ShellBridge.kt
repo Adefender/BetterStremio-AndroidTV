@@ -64,6 +64,8 @@ class ShellBridge(
         property("nativeInterfaceScale", "false")
         property("audioPassthrough", "false")
         property("pictureInPicture", "false")
+        // Settings > Help then has a button that sends check-for-updates.
+        property("appUpdates", "true")
         send(
             JSONObject()
                 .put("id", 0)
