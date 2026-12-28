@@ -164,6 +164,7 @@ object Actions {
     fun playerSeek(timeMs: Long, durationMs: Long) =
         player(ActionPlayer.Args.SeekAction(ActionPlayer.PlayerItemState(time = timeMs, duration = durationMs, device = "androidtv")))
 
+    fun playerVideoParams(params: Player.VideoParams) = player(ActionPlayer.Args.VideoParamsChanged(params))
     fun playerPaused(paused: Boolean) = player(ActionPlayer.Args.PausedChanged(paused))
     fun playerEnded() = player(ActionPlayer.Args.Ended(Empty()))
     fun playerNextVideo() = player(ActionPlayer.Args.NextVideo(Empty()))

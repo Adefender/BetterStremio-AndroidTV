@@ -126,6 +126,30 @@ class MainActivity : ComponentActivity() {
 
         // Development builds only: adb shell am start -n …/.MainActivity --es play <url>
         if (BuildConfig.DEV_HOOKS) {
+            // --es addon <base url>: adds an add-on with streams and subtitles. --es open <type>/<id>/<video id>: its streams.
+            LaunchedEffect(Unit) {
+                intent.getStringExtra("addon")?.let { base ->
+                    val resources = listOf("meta", "stream", "subtitles").map { com.stremio.core.types.addon.ManifestResource(name = it, types = listOf("series"), idPrefixes = listOf("tt", "test")) }
+                    val manifest = com.stremio.core.types.addon.Manifest(
+                        id = "test.addon", version = "1.0.0", name = "Test", types = listOf("series"), resources = resources,
+                        behaviorHints = com.stremio.core.types.addon.ManifestBehaviorHints(adult = false, p2p = false, configurable = false, configurationRequired = false),
+                    )
+                    val addon = com.stremio.core.types.addon.AddonDescriptor(
+                        manifest = manifest, transportUrl = "$base/manifest.json",
+                        flags = com.stremio.core.types.addon.DescriptorFlags(official = false, protected = false),
+                        installed = false, installable = true, upgradeable = false, uninstallable = true,
+                    )
+                    io.betterstremio.tv.core.StremioCore.dispatch(
+                        com.stremio.core.runtime.msg.Action(
+                            type = com.stremio.core.runtime.msg.Action.Type.Ctx(
+                                com.stremio.core.runtime.msg.ActionCtx(args = com.stremio.core.runtime.msg.ActionCtx.Args.InstallAddon(addon)),
+                            ),
+                        ),
+                    )
+                }
+                val (type, id, videoId) = intent.getStringExtra("open")?.split("/") ?: return@LaunchedEffect
+                navigator.push(Screen.Details(type, id, videoId, openStreams = true))
+            }
             LaunchedEffect(Unit) {
                 val url = intent.getStringExtra("play") ?: return@LaunchedEffect
                 val stream = com.stremio.core.types.resource.Stream(

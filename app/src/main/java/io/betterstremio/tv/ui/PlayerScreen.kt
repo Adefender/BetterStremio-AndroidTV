@@ -97,6 +97,7 @@ import io.betterstremio.tv.core.StremioCore
 import io.betterstremio.tv.core.chooseSubtitle
 import io.betterstremio.tv.core.sameLanguage
 import io.betterstremio.tv.core.rememberCoreState
+import io.betterstremio.tv.core.videoParams
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -132,7 +133,7 @@ fun PlayerScreen(screen: Screen.Play) {
             private val current get() = if (style.keepAssStyle) assParsers else plainParsers
             override fun supportsFormat(format: Format) = current.supportsFormat(format)
             override fun getCueReplacementBehavior(format: Format) = current.getCueReplacementBehavior(format)
-            override fun create(format: Format) = current.create(format)
+            override fun create(format: Format) = current.create(format).let { if (format.sampleMimeType == MimeTypes.TEXT_VTT) BottomCuesParser(it) else it }
         }
         val plainExtractors = DefaultExtractorsFactory()
         val assExtractors = DefaultExtractorsFactory().withAssMkvSupport(assParsers, ass)
@@ -226,6 +227,14 @@ fun PlayerScreen(screen: Screen.Play) {
         exo.setMediaItem(MediaItem.fromUri(url), resumeAt)
         exo.prepare()
         exo.playWhenReady = true
+    }
+
+    // The core asks the add-ons for subtitles once it has these. Only when the video really plays:
+    // some add-ons mark the episode as watched on that request.
+    LaunchedEffect(started, mediaUrl) {
+        val url = mediaUrl?.takeIf { started } ?: return@LaunchedEffect
+        val tramvai = converted?.tramvai
+        Actions.playerVideoParams(videoParams(SERVER, screen.stream, url, tramvai?.infoHash, tramvai?.fileIdx?.toInt()))
     }
 
     // Progress for the library and Continue Watching.
@@ -361,7 +370,7 @@ fun PlayerScreen(screen: Screen.Play) {
         }
         val texts = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT && it.isTrackSupported(0) }
         val external = core?.subtitles.orEmpty().flatMap { it.ready?.subtitles.orEmpty() }
-        val stillLoading = core == null || core?.subtitles.orEmpty().any { it.loading != null }
+        val stillLoading = core?.videoParams == null || core?.subtitles.orEmpty().any { it.loading != null }
         val saved = restored?.subtitleTrack
         if (saved != null && !saved.embedded) {
             val match = external.firstOrNull { it.id == saved.id } ?: external.firstOrNull { !stillLoading && sameLanguage(it.lang, saved.language) }
