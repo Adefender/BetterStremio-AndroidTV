@@ -1,6 +1,8 @@
 package io.betterstremio.tv
 
 import android.content.Context
+import android.graphics.Color
+import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -15,11 +17,17 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
+import io.betterstremio.tv.ui.SubtitleDelay
+import io.betterstremio.tv.ui.subtitlePlayer
+import io.github.peerless2012.ass.media.AssHandler
+import io.github.peerless2012.ass.media.AssHandlerConfig
+import io.github.peerless2012.ass.media.kt.withAssSupport
+import io.github.peerless2012.ass.media.type.AssRenderType
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -38,7 +46,15 @@ class MpvPlayer(
     private val onPlayingChanged: (Boolean) -> Unit,
 ) {
     private val handler = Handler(Looper.getMainLooper())
-    private val exo: ExoPlayer
+    internal val exo: ExoPlayer
+
+    // Styled subtitles (signs, karaoke) are drawn by libass, unless the page asks for its own style.
+    private val ass = AssHandler(AssRenderType.OVERLAY_OPEN_GL, AssHandlerConfig(cacheSize = 48, maxRenderPixels = 1920 * 1080))
+    private val subtitleDelay = SubtitleDelay()
+    private var keepAssStyle = true
+    private var textColor = Color.WHITE
+    private var backgroundColor = Color.TRANSPARENT
+    private var outlineColor = Color.BLACK
 
     /** mpv-like props we keep only to echo back (ExoPlayer has no equivalent). */
     private val echoProps = mutableMapOf<String, Any?>(
@@ -60,11 +76,8 @@ class MpvPlayer(
     private val trackIds = mutableMapOf<String, TrackRef>()
 
     init {
-        val renderers = DefaultRenderersFactory(context)
-            // FFmpeg (jellyfin media3-ffmpeg-decoder) after platform decoders: DTS, TrueHD, ...
-            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
-            .setEnableDecoderFallback(true)
-        exo = ExoPlayer.Builder(context, renderers).build()
+        exo = subtitlePlayer(context, ass, subtitleDelay) { keepAssStyle }.build()
+        ass.init(exo)
         exo.setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)
@@ -74,6 +87,8 @@ class MpvPlayer(
         )
         playerView.player = exo
         playerView.useController = false
+        playerView.subtitleView?.withAssSupport(ass)
+        applyCaptionStyle()
         playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
     }
 
@@ -150,10 +165,24 @@ class MpvPlayer(
                 )
                 prop(name, it.toDouble())
             }
-            "sub-delay", "sub-bold" -> {
+            "sub-delay" -> (value as? Number)?.let {
+                echoProps[name] = it.toDouble()
+                subtitleDelay.us = (it.toDouble() * 1_000_000).toLong()
+                prop(name, it.toDouble())
+            }
+            "sub-bold" -> {
                 echoProps[name] = value
+                applyCaptionStyle()
                 prop(name, value)
             }
+            // Sent before every load: "no" keeps the subtitles' own look, "strip" uses the viewer's.
+            "sub-ass-override" -> {
+                keepAssStyle = value == "no"
+                applyCaptionStyle()
+            }
+            "sub-color" -> color(value)?.let { textColor = it; applyCaptionStyle() }
+            "sub-back-color" -> color(value)?.let { backgroundColor = it; applyCaptionStyle() }
+            "sub-border-color" -> color(value)?.let { outlineColor = it; applyCaptionStyle() }
             "keepaspect" -> if (!truthy(value)) playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
                 else if (playerView.resizeMode == AspectRatioFrameLayout.RESIZE_MODE_FILL) playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
             "panscan" -> (value as? Number)?.let {
@@ -162,11 +191,32 @@ class MpvPlayer(
                         else AspectRatioFrameLayout.RESIZE_MODE_FIT
                 }
             }
-            // mpv-only knobs ShellVideo sets on every load: hwdec, vo, osc, sub-ass-override,
-            // audio-spdif, force-media-title, sub colors, ... Nothing to do for ExoPlayer.
+            // mpv-only knobs ShellVideo sets on every load: hwdec, vo, osc,
+            // audio-spdif, force-media-title, ... Nothing to do for ExoPlayer.
             else -> Log.v(TAG, "Ignored mpv-set-prop $name=$value")
         }
     }
+
+    private fun color(value: Any?): Int? = runCatching { Color.parseColor(value as String) }.getOrNull()
+
+    private fun applyCaptionStyle() {
+        val view = playerView.subtitleView ?: return
+        view.setApplyEmbeddedStyles(keepAssStyle)
+        view.setApplyEmbeddedFontSizes(false)
+        val typeface = if (truthy(echoProps["sub-bold"])) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        view.setStyle(CaptionStyleCompat(textColor, backgroundColor, Color.TRANSPARENT, CaptionStyleCompat.EDGE_TYPE_OUTLINE, outlineColor, typeface))
+    }
+
+    fun togglePause() {
+        if (hasMedia) exo.playWhenReady = !exo.playWhenReady
+    }
+
+    fun seekBy(ms: Long) {
+        val end = exo.duration.takeIf { it != C.TIME_UNSET } ?: Long.MAX_VALUE
+        seekTo((exo.currentPosition + ms).coerceIn(0, end))
+    }
+
+    val isPlaying get() = exo.isPlaying
 
     /** Remote/lifecycle pause that keeps the UI in sync. */
     fun pause() {

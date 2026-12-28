@@ -2,14 +2,16 @@
 
 ![Lumière](app/src/main/res/drawable-nodpi/logo_full.png)
 
-BetterStremio for Android TV. The app is called Lumière; its package is still `io.betterstremio.tv`.
+Lumière for Android: an app for TVs and one for phones, built from this repo.
 
-A native Android TV app for [BetterStremio](https://github.com/Adefender/Lumiere), with the navigation and layout of Stremio's own TV app plus
+**The TV app** (`io.betterstremio.tv`) is a native Android TV app for [BetterStremio](https://github.com/Adefender/Lumiere), with the navigation and layout of Stremio's own TV app plus
 BetterStremio's features: the customised Home page, Calendar and Library, all synced through your Stremio account.
+
+**The phone app** (`io.betterstremio.phone`) is BetterStremio's web app, which has a phone layout, with a native player under it.
 
 An unofficial fan project: not made, endorsed or supported by Stremio. It comes without add-ons or content.
 
-## Install
+## Install on a TV
 
 You need an Android TV or box with Android 6 or newer, and a Stremio account.
 
@@ -22,6 +24,15 @@ You need an Android TV or box with Android 6 or newer, and a Stremio account.
 
 New versions are offered in the app. The first update asks to allow installing unknown apps for Lumière itself.
 On first start the app downloads Stremio's streaming server (4 MB) from Stremio, unless Stremio's own TV app is already running one.
+
+## Install on a phone
+
+You need Android 8 or newer. Get the APK from the newest release tagged `phone-v…` in the [list](https://github.com/Adefender/Lumiere-AndroidTV/releases),
+open it and allow the browser to install apps when asked. New versions are offered in the app.
+
+In the player: tap for the controls, double tap a side to seek 10 s or the middle to pause, slide up or down for brightness (left)
+and volume (right), hold for 2x. The fullscreen button turns between landscape and portrait. Leaving the app while a video plays
+keeps it in a small window. For anime signs and karaoke in their own look, turn on Settings > Player > Style ASS subtitles.
 
 ## What it's made of
 
@@ -49,6 +60,9 @@ core/Addons           installing, updating and removing add-ons; core/PhonePage 
 core/CalendarData     episodes from Cinemeta, 100 shows per request
 WebUiActivity         the web app in a WebView (ShellBridge, MpvPlayer, nodejs-project/)
 ```
+
+`app/src/main` is shared, `app/src/tv` and `app/src/phone` are one app each. The phone app is `PhoneActivity` (rotation, touch,
+picture-in-picture, updates) on top of `WebUiActivity`; the touch handling in the page is in `nodejs-project/android-shell.js`.
 
 ## Customizing and sync
 
@@ -83,7 +97,12 @@ The Addons page lists the installed add-ons and Stremio's catalogs of others. Ad
 ## Updates
 
 `core/Updater.kt` reads the latest GitHub release of `Adefender/Lumiere-AndroidTV` (`UPDATE_URL` in `app/build.gradle.kts`), at start
-and from Settings. To release: raise `versionName`, build, and attach the APK to a release tagged `v<versionName>`.
+and from Settings. To release: raise the app's version there, build, and attach the APK to a release:
+
+- **TV**: tag `v<version>`, marked as the latest release.
+- **Phone**: tag `phone-v<version>`, created with `gh release create --latest=false`. TV apps up to 0.6.0 install whatever APK the latest
+  release has, so a phone release must never be the latest.
+
 Every release must be signed with the same key (`~/.android/debug.keystore` on this machine): **back it up**.
 Before a release, `scripts/prepare.sh --rebuild-web` with BetterStremio pushed: the web UI is built from its published commit.
 
@@ -106,14 +125,14 @@ BetterStremio repo with `node_modules` installed. On this machine all of these l
 scripts/prepare.sh                # add --rebuild-web after pushing BetterStremio
 ```
 ```powershell
-# PowerShell: builds app\build\outputs\apk\release\app-release.apk
-powershell -ExecutionPolicy Bypass -File scripts\build.ps1 assembleRelease
+# PowerShell: builds app\build\outputs\apk\tv\release\app-tv-release.apk and the same for phone
+powershell -ExecutionPolicy Bypass -File scripts\build.ps1 assembleTvRelease assemblePhoneRelease
 ```
 
 `prepare.sh` only reads from the BetterStremio repo. Its webpack output goes to `.cache/web` here.
 Downloaded and generated files (`libnode.so`, the web build) are gitignored and never committed.
 
-Tests for the sync (against a stand-in for Stremio's API): `scripts\build.ps1 testReleaseUnitTest`.
+Tests for the sync (against a stand-in for Stremio's API): `scripts\build.ps1 testTvReleaseUnitTest`.
 
 ## Install with adb
 
@@ -123,7 +142,7 @@ TV: Settings → Device Preferences → About → press *Build* 7× → Develope
 
 ```powershell
 M:\AndroidDev\sdk\platform-tools\adb.exe connect <TV-IP>:5555
-M:\AndroidDev\sdk\platform-tools\adb.exe install -r M:\Git\BetterStremio-AndroidTV\app\build\outputs\apk\release\app-release.apk
+M:\AndroidDev\sdk\platform-tools\adb.exe install -r M:\Git\BetterStremio-AndroidTV\app\build\outputs\apk\tv\release\app-tv-release.apk
 M:\AndroidDev\sdk\platform-tools\adb.exe shell cmd package compile -m speed -f io.betterstremio.tv
 ```
 

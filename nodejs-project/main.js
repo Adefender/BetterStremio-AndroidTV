@@ -86,6 +86,12 @@ const webServer = http.createServer((req, res) => {
             res.writeHead(200, { 'Content-Type': MIME['.js'], 'Cache-Control': 'no-cache' });
             return fs.createReadStream(SHIM_PATH).pipe(res);
         }
+        // The files are already on the device. Its cache would only show the old UI after an app update;
+        // a 404 also makes the browser drop one that is installed.
+        if (pathname === '/service-worker.js') {
+            res.writeHead(404);
+            return res.end('Not found');
+        }
         if (pathname === '/' || pathname === '/index.html') {
             res.writeHead(200, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-cache' });
             return res.end(getIndexHtml());

@@ -11,15 +11,9 @@ android {
     ndkVersion = "27.2.12479018"
 
     defaultConfig {
-        applicationId = "io.betterstremio.tv"
         // nodejs-mobile needs API 21+, androidx.media3 needs 21+; 23 keeps WebView modern.
         minSdk = 23
         targetSdk = 36
-        // For a release, change only the name; the code follows from it (0.2.0 -> 200).
-        versionName = (findProperty("appVersion") as String?) ?: "0.6.0"
-        versionCode = versionName!!.split('.').map { it.toInt() }.let { (major, minor, patch) -> major * 10_000 + minor * 100 + patch }
-        // Where the app looks for updates. -PupdateUrl and -PdevHooks=true are for testing.
-        buildConfigField("String", "UPDATE_URL", "\"${findProperty("updateUrl") ?: "https://api.github.com/repos/Adefender/Lumiere-AndroidTV/releases/latest"}\"")
         buildConfigField("boolean", "DEV_HOOKS", "${findProperty("devHooks") ?: false}")
 
         ndk {
@@ -31,6 +25,30 @@ android {
                 cppFlags += "-std=c++17"
                 arguments += "-DANDROID_STL=c++_shared"
             }
+        }
+    }
+
+    // Two apps from one project: src/main is shared, src/tv and src/phone are their own.
+    // For a release, change only the version; the code follows from it (0.2.0 -> 200).
+    // -PappVersion, -PupdateUrl and -PdevHooks=true are for testing.
+    flavorDimensions += "device"
+    productFlavors {
+        val releases = "https://api.github.com/repos/Adefender/Lumiere-AndroidTV/releases"
+        fun com.android.build.api.dsl.ApplicationProductFlavor.release(version: String, updates: String, tag: String) {
+            versionName = (findProperty("appVersion") as String?) ?: version
+            versionCode = versionName!!.split('.').map { it.toInt() }.let { (major, minor, patch) -> major * 10_000 + minor * 100 + patch }
+            buildConfigField("String", "UPDATE_URL", "\"${findProperty("updateUrl") ?: updates}\"")
+            buildConfigField("String", "UPDATE_TAG", "\"$tag\"")
+        }
+        create("tv") {
+            applicationId = "io.betterstremio.tv"
+            release("0.6.0", "$releases/latest", "v")
+        }
+        // Its releases must never be the repo's "latest": installed TV apps update from that one.
+        create("phone") {
+            applicationId = "io.betterstremio.phone"
+            minSdk = 26
+            release("0.1.0", "$releases?per_page=50", "phone-v")
         }
     }
 
@@ -94,34 +112,37 @@ dependencies {
     implementation("androidx.core:core-ktx:1.17.0")
 
     // Stremio's own core (Rust, via JNI): account, library, addons, catalogs, streams, player state.
-    implementation("com.github.Stremio.stremio-core-kotlin:stremio-core-kotlin-android:1.15.0")
+    "tvImplementation"("com.github.Stremio.stremio-core-kotlin:stremio-core-kotlin-android:1.15.0")
     // The core's protobuf models; the core library lists it as a runtime dependency only.
-    implementation("pro.streem.pbandk:pbandk-runtime:0.16.0")
+    "tvImplementation"("pro.streem.pbandk:pbandk-runtime:0.16.0")
 
     // Native TV UI
     val composeBom = platform("androidx.compose:compose-bom:2025.10.01")
+    // The compiler plugin wants the runtime in both apps; the phone app shrinks it away.
     implementation(composeBom)
-    implementation("androidx.compose.foundation:foundation")
-    implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.ui:ui-tooling-preview")
-    implementation("androidx.compose.material:material-icons-extended")
-    implementation("androidx.tv:tv-material:1.0.1")
-    implementation("androidx.activity:activity-compose:1.11.0")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.4")
-    implementation("io.coil-kt.coil3:coil-compose:3.3.0")
-    implementation("io.coil-kt.coil3:coil-network-okhttp:3.3.0")
+    implementation("androidx.compose.runtime:runtime")
+    "tvImplementation"("androidx.compose.foundation:foundation")
+    "tvImplementation"("androidx.compose.ui:ui")
+    "tvImplementation"("androidx.compose.ui:ui-tooling-preview")
+    "tvImplementation"("androidx.compose.material:material-icons-extended")
+    "tvImplementation"("androidx.tv:tv-material:1.0.1")
+    "tvImplementation"("androidx.activity:activity-compose:1.11.0")
+    "tvImplementation"("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
+    "tvImplementation"("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.4")
+    "tvImplementation"("io.coil-kt.coil3:coil-compose:3.3.0")
+    "tvImplementation"("io.coil-kt.coil3:coil-network-okhttp:3.3.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
-    debugImplementation("androidx.compose.ui:ui-tooling")
     // QR codes for the phone.
-    implementation("com.google.zxing:core:3.5.3")
-    implementation("androidx.appcompat:appcompat:1.7.1")
+    "tvImplementation"("com.google.zxing:core:3.5.3")
+    "tvImplementation"("androidx.appcompat:appcompat:1.7.1")
     implementation("androidx.webkit:webkit:1.14.0")
     implementation("androidx.media3:media3-exoplayer:$media3")
     implementation("androidx.media3:media3-exoplayer-hls:$media3")
     implementation("androidx.media3:media3-exoplayer-dash:$media3")
     implementation("androidx.media3:media3-ui:$media3")
     implementation("androidx.media3:media3-datasource:$media3")
+    // Playback buttons in the picture-in-picture window and on headsets.
+    "phoneImplementation"("androidx.media3:media3-session:$media3")
     // FFmpeg audio decoders (DTS, TrueHD, AC3/E-AC3 when the TV has no hardware decoder).
     implementation("org.jellyfin.media3:media3-ffmpeg-decoder:$media3+1")
     // libass (MIT wrapper): full ASS/SSA subtitles, as in VLC and mpv.

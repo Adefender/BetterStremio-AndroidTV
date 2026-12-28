@@ -71,21 +71,13 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
-import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.common.Format
-import androidx.media3.extractor.DefaultExtractorsFactory
-import androidx.media3.extractor.ExtractorsFactory
-import androidx.media3.extractor.text.DefaultSubtitleParserFactory
-import androidx.media3.extractor.text.SubtitleParser
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import io.github.peerless2012.ass.media.AssHandler
 import io.github.peerless2012.ass.media.AssHandlerConfig
-import io.github.peerless2012.ass.media.kt.withAssMkvSupport
 import io.github.peerless2012.ass.media.kt.withAssSupport
-import io.github.peerless2012.ass.media.parser.AssSubtitleParserFactory
 import io.github.peerless2012.ass.media.type.AssRenderType
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
@@ -126,22 +118,7 @@ fun PlayerScreen(screen: Screen.Play) {
     // Styled subtitles (signs, on-screen text, karaoke) are drawn by libass over the video.
     val ass = remember { AssHandler(AssRenderType.OVERLAY_OPEN_GL, AssHandlerConfig(cacheSize = 48, maxRenderPixels = 1920 * 1080)) }
     val exo = remember {
-        // Read again on every prepare, so switching ASS styling only needs a new prepare.
-        val assParsers = AssSubtitleParserFactory(ass)
-        val plainParsers = DefaultSubtitleParserFactory()
-        val parsers = object : SubtitleParser.Factory {
-            private val current get() = if (style.keepAssStyle) assParsers else plainParsers
-            override fun supportsFormat(format: Format) = current.supportsFormat(format)
-            override fun getCueReplacementBehavior(format: Format) = current.getCueReplacementBehavior(format)
-            override fun create(format: Format) = current.create(format).let { if (format.sampleMimeType == MimeTypes.TEXT_VTT) BottomCuesParser(it) else it }
-        }
-        val plainExtractors = DefaultExtractorsFactory()
-        val assExtractors = DefaultExtractorsFactory().withAssMkvSupport(assParsers, ass)
-        val extractors = ExtractorsFactory { (if (style.keepAssStyle) assExtractors else plainExtractors).createExtractors() }
-        val mediaSources = DefaultMediaSourceFactory(DefaultDataSource.Factory(context), extractors).setSubtitleParserFactory(parsers)
-        ExoPlayer.Builder(context)
-            .setMediaSourceFactory(mediaSources)
-            .setRenderersFactory(DelayedSubtitleRenderers(context, ass, delay))
+        subtitlePlayer(context, ass, delay) { style.keepAssStyle }
             .setSeekBackIncrementMs(SEEK_STEP_MS)
             .setSeekForwardIncrementMs(SEEK_STEP_MS)
             .build()

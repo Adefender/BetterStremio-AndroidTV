@@ -3,7 +3,6 @@ package io.betterstremio.tv
 import android.content.Context
 import android.content.pm.PackageInfo
 import android.util.Log
-import io.betterstremio.tv.core.Actions
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -17,6 +16,10 @@ import kotlin.concurrent.thread
 object NodeRunner {
     private const val TAG = "NodeRunner"
     private const val ASSET_DIR = "nodejs-project"
+
+    /** Called off the main thread once the streaming server answers. */
+    @Volatile
+    var onServerReady: () -> Unit = {}
 
     @Volatile
     private var started = false
@@ -58,10 +61,9 @@ object NodeRunner {
         }
         thread(name = "server-file", isDaemon = true) {
             ServerFile.ensure(app)
-            // The core looked for the server before it was up: tell it once it answers.
             repeat(60) {
                 if (serverAnswers()) {
-                    Actions.reloadStreamingServer()
+                    onServerReady()
                     return@thread
                 }
                 Thread.sleep(1000)

@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
@@ -120,11 +121,11 @@ object Updater {
             // GitHub answers 404 when nothing has been released.
             if (connection.responseCode == 404) return null
             if (connection.responseCode != 200) throw IOException("GitHub answered ${connection.responseCode}")
-            val json = JSONObject(connection.inputStream.bufferedReader().readText())
+            val json = pickRelease(connection.inputStream.bufferedReader().readText()) ?: return null
             val assets = json.getJSONArray("assets")
             val apk = (0 until assets.length()).map { assets.getJSONObject(it) }.firstOrNull { it.getString("name").endsWith(".apk") } ?: return null
             return Release(
-                version = json.getString("tag_name").removePrefix("v"),
+                version = json.getString("tag_name").removePrefix(BuildConfig.UPDATE_TAG),
                 notes = if (json.isNull("body")) "" else json.optString("body").trim(),
                 url = apk.getString("browser_download_url"),
                 size = apk.optLong("size"),
@@ -138,7 +139,7 @@ object Updater {
     private fun open(url: String) = (URL(url).openConnection() as HttpURLConnection).apply {
         connectTimeout = 15_000
         readTimeout = 30_000
-        setRequestProperty("User-Agent", "BetterStremio-AndroidTV")
+        setRequestProperty("User-Agent", "Lumiere-Android")
     }
 
     private fun download(context: Context, release: Release): File {
@@ -207,13 +208,25 @@ object Updater {
             PackageInstaller.STATUS_FAILURE_ABORTED -> _state.value = release?.let { State.Available(it) } ?: State.Idle
             else -> {
                 val reason = when (status) {
-                    PackageInstaller.STATUS_FAILURE_STORAGE -> "not enough space on the TV"
+                    PackageInstaller.STATUS_FAILURE_STORAGE -> "not enough space on this device"
                     PackageInstaller.STATUS_FAILURE_CONFLICT, PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> "this release doesn't fit the installed app"
                     else -> intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "status $status"
                 }
                 _state.value = State.Failed("Update failed: $reason", release)
             }
         }
+    }
+
+    /**
+     * The TV app asks for the repo's latest release (one object). The phone app's releases are never marked
+     * latest, so it gets the whole list and takes the newest whose tag starts with [tag].
+     */
+    internal fun pickRelease(body: String, tag: String = BuildConfig.UPDATE_TAG): JSONObject? {
+        fun fits(release: JSONObject) = release.getString("tag_name").let { it.startsWith(tag) && it.getOrNull(tag.length)?.isDigit() == true }
+        if (!body.trimStart().startsWith("[")) return JSONObject(body).takeIf(::fits)
+        val list = JSONArray(body)
+        return (0 until list.length()).map { list.getJSONObject(it) }.filter { !it.optBoolean("draft") && fits(it) }
+            .reduceOrNull { best, next -> if (isNewer(next.getString("tag_name").removePrefix(tag), best.getString("tag_name").removePrefix(tag))) next else best }
     }
 
     /** Compares versions such as 0.10.1 and 0.9 by their numbers. */

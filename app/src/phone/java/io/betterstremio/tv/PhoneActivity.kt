@@ -1,0 +1,244 @@
+package io.betterstremio.tv
+
+import android.app.AlertDialog
+import android.app.PictureInPictureParams
+import android.content.Context
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.media.AudioManager
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.util.Log
+import android.util.Rational
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.TextView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.session.MediaSession
+import io.betterstremio.tv.core.Updater
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import kotlin.math.roundToInt
+
+/** The phone app: the web UI with the native player under it, turned for a phone. */
+@UnstableApi
+class PhoneActivity : WebUiActivity() {
+    override val agent = "LumierePhone/${BuildConfig.VERSION_NAME}"
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private lateinit var hint: TextView
+    private lateinit var session: MediaSession
+    private var insets: WindowInsetsCompat? = null
+    private var inPlayer = false
+    private var slideFrom = 0f
+    private var updateDialog: AlertDialog? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT >= 28) {
+            window.attributes = window.attributes.apply { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES }
+        }
+        super.onCreate(savedInstanceState)
+
+        hint = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            textSize = 16f
+            setPadding(dp(18), dp(10), dp(18), dp(10))
+            background = GradientDrawable().apply { setColor(0xB3000000.toInt()); cornerRadius = dp(24).toFloat() }
+            visibility = View.GONE
+        }
+        root.addView(hint, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(48) })
+        session = MediaSession.Builder(this, player.exo).build()
+
+        ViewCompat.setOnApplyWindowInsetsListener(root) { _, value ->
+            insets = value
+            // The keyboard makes the page shorter instead of covering its field.
+            root.setPadding(0, 0, 0, value.getInsets(WindowInsetsCompat.Type.ime()).bottom)
+            passInsets()
+            WindowInsetsCompat.CONSUMED
+        }
+    }
+
+    /** Tells the page how much of its edges the system bars and the camera cover. */
+    private fun passInsets() {
+        val value = insets ?: return
+        val area = value.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+        val keyboard = value.isVisible(WindowInsetsCompat.Type.ime())
+        val density = resources.displayMetrics.density
+        val sides = mapOf("top" to area.top, "right" to area.right, "bottom" to if (keyboard) 0 else area.bottom, "left" to area.left)
+        val js = sides.entries.joinToString("") { (side, px) ->
+            "s.setProperty('--safe-area-inset-$side','calc(${(px / density).roundToInt()}px / var(--interface-scale))');"
+        }
+        webView.evaluateJavascript("(function(s){$js})(document.documentElement.style)", null)
+    }
+
+    override fun onWebUiReady() {
+        passInsets()
+        scope.launch { Updater.state.collect(::showUpdate) }
+        Updater.checkInBackground(this)
+    }
+
+    // ------------------------------------------------------------------ player
+
+    override fun onRoute(url: String) {
+        val now = url.substringAfter('#', "").startsWith("/player")
+        if (now == inPlayer) return
+        inPlayer = now
+        setFullscreen(now)
+        if (!now) window.attributes = window.attributes.apply { screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE }
+        updatePictureInPicture()
+    }
+
+    /** The page's fullscreen button turns the player between landscape and portrait. */
+    override fun onFullscreenRequested(on: Boolean) {
+        // Back reaches the page as Escape, which also leaves fullscreen there; closing a menu shouldn't turn the phone.
+        val fromBack = !on && SystemClock.uptimeMillis() - lastBackPress < 600
+        if (inPlayer && !fromBack) setFullscreen(on)
+    }
+
+    private fun setFullscreen(on: Boolean) {
+        requestedOrientation = when {
+            on -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            inPlayer -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+        WindowCompat.getInsetsController(window, root).apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            if (inPlayer) hide(WindowInsetsCompat.Type.systemBars()) else show(WindowInsetsCompat.Type.systemBars())
+        }
+        reportFullscreen(on)
+    }
+
+    override fun onShellMethod(method: String, args: JSONArray): Boolean {
+        when (method) {
+            "phone-double-tap" -> when (args.optString(1)) {
+                "back" -> { player.seekBy(-SEEK_MS); showHint("« 10 s") }
+                "forward" -> { player.seekBy(SEEK_MS); showHint("10 s »") }
+                else -> player.togglePause()
+            }
+            "phone-slide" -> slide(args.optString(1), args.optString(2), args.optDouble(3, 0.0).toFloat())
+            else -> return super.onShellMethod(method, args)
+        }
+        return true
+    }
+
+    private fun slide(what: String, phase: String, by: Float) {
+        val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val loudest = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        when (phase) {
+            "start" -> slideFrom = if (what == "volume") audio.getStreamVolume(AudioManager.STREAM_MUSIC) / loudest.toFloat() else brightness()
+            "move" -> {
+                val value = (slideFrom + by).coerceIn(0f, 1f)
+                if (what == "volume") {
+                    audio.setStreamVolume(AudioManager.STREAM_MUSIC, (value * loudest).roundToInt(), 0)
+                    showHint("Volume ${(value * 100).roundToInt()}%")
+                } else {
+                    // Zero would turn some screens off.
+                    window.attributes = window.attributes.apply { screenBrightness = value.coerceAtLeast(0.01f) }
+                    showHint("Brightness ${(value * 100).roundToInt()}%")
+                }
+            }
+        }
+    }
+
+    private fun brightness(): Float = window.attributes.screenBrightness.takeIf { it >= 0 }
+        ?: (android.provider.Settings.System.getInt(contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS, 128) / 255f)
+
+    private val hideHint = Runnable { hint.visibility = View.GONE }
+
+    private fun showHint(text: String) {
+        hint.text = text
+        hint.visibility = View.VISIBLE
+        handler.removeCallbacks(hideHint)
+        handler.postDelayed(hideHint, 800)
+    }
+
+    // ------------------------------------------------------------------ picture-in-picture
+
+    private val pictureInPictureWanted get() = inPlayer && player.isPlaying
+
+    private fun pictureInPictureParams(): PictureInPictureParams {
+        val size = player.exo.videoSize
+        // Android refuses shapes beyond 2.39:1.
+        val ratio = if (size.width > 0 && size.height > 0) (size.width * size.pixelWidthHeightRatio / size.height).coerceIn(0.42f, 2.38f) else 16 / 9f
+        val builder = PictureInPictureParams.Builder().setAspectRatio(Rational((ratio * 1000).roundToInt(), 1000))
+        if (Build.VERSION.SDK_INT >= 31) builder.setAutoEnterEnabled(pictureInPictureWanted)
+        return builder.build()
+    }
+
+    private fun updatePictureInPicture() {
+        runCatching { setPictureInPictureParams(pictureInPictureParams()) }.onFailure { Log.w("Phone", "No picture-in-picture", it) }
+    }
+
+    override fun onPlayingChanged(playing: Boolean) = updatePictureInPicture()
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT < 31 && pictureInPictureWanted) runCatching { enterPictureInPictureMode(pictureInPictureParams()) }
+    }
+
+    override fun onPictureInPictureModeChanged(active: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(active, newConfig)
+        // Only the video fits in the small window.
+        webView.visibility = if (active) View.INVISIBLE else View.VISIBLE
+        if (active) hint.visibility = View.GONE
+    }
+
+    override fun pausesWhenCovered() = !isInPictureInPictureMode && !(Build.VERSION.SDK_INT >= 24 && isInMultiWindowMode)
+
+    override fun onDestroy() {
+        updateDialog?.dismiss()
+        scope.cancel()
+        handler.removeCallbacksAndMessages(null)
+        session.release()
+        super.onDestroy()
+    }
+
+    // ------------------------------------------------------------------ updates
+
+    private fun showUpdate(state: Updater.State) {
+        when (state) {
+            is Updater.State.Available -> if (!inPlayer && !Updater.isPostponed(this, state.release)) {
+                updateDialog?.dismiss()
+                updateDialog = AlertDialog.Builder(this)
+                    .setTitle("Version ${state.release.version} is available")
+                    .setMessage(state.release.notes)
+                    .setPositiveButton("Update") { _, _ ->
+                        if (Updater.canInstall(this)) Updater.install(this, state.release)
+                        else {
+                            // Offered again at the next start, once Android allows it.
+                            showHint("Allow Lumière to install updates, then reopen it")
+                            Updater.openInstallPermission(this)
+                        }
+                    }
+                    .setNegativeButton("Later") { _, _ -> Updater.postpone(this, state.release) }
+                    .show()
+            }
+            is Updater.State.Downloading -> showHint("Downloading ${state.release.version}: ${(state.progress * 100).toInt()}%")
+            is Updater.State.Failed -> showHint(state.message)
+            else -> Unit
+        }
+    }
+
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
+
+    private companion object {
+        const val SEEK_MS = 10_000L
+    }
+}

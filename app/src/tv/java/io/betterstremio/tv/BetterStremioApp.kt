@@ -12,6 +12,8 @@ class BetterStremioApp : Application() {
         super.onCreate()
         AccountSync.loadCache(this)
         CalendarSources.init(this)
+        // The core looks for the server before it is up: tell it once it answers.
+        NodeRunner.onServerReady = { Actions.reloadStreamingServer() }
         thread(name = "core-init") {
             ensureStreamingServer()
             StremioCore.initialize(this)

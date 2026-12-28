@@ -8,6 +8,9 @@ $env:JAVA_TOOL_OPTIONS = "-Djdk.net.unixdomain.tmpdir=$dev\tmp -Djava.io.tmpdir=
 $env:JAVA_HOME = (Get-ChildItem "$dev\jdk-17*" -Directory | Select-Object -First 1).FullName
 $env:GRADLE_USER_HOME = "$dev\gradle-home"
 $env:ANDROID_HOME = "$dev\sdk"
+# Releases are signed with ~\.android\debug.keystore. With this set (as for the emulator) Gradle would quietly make
+# another key, and installed apps refuse updates signed with it.
+Remove-Item Env:ANDROID_USER_HOME, Env:ANDROID_SDK_HOME, Env:ANDROID_PREFS_ROOT -ErrorAction SilentlyContinue
 Set-Location (Split-Path $PSScriptRoot -Parent)
 & .\gradlew.bat $(if ($args.Count -gt 0) { $args } else { "assembleDebug" }) --console=plain
 exit $LASTEXITCODE

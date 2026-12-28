@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.text.style.TextOverflow
 import android.content.Context
 import android.graphics.Typeface
-import android.os.Handler
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -44,14 +43,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.text.Cue
-import androidx.media3.exoplayer.DefaultRenderersFactory
-import androidx.media3.exoplayer.ForwardingRenderer
-import androidx.media3.exoplayer.Renderer
-import androidx.media3.exoplayer.RenderersFactory
-import androidx.media3.exoplayer.audio.AudioRendererEventListener
-import androidx.media3.exoplayer.metadata.MetadataOutput
-import androidx.media3.exoplayer.text.TextOutput
-import androidx.media3.exoplayer.video.VideoRendererEventListener
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.SubtitleView
 import androidx.tv.material3.ClickableSurfaceDefaults
@@ -59,8 +50,6 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import io.betterstremio.tv.core.Actions
 import io.betterstremio.tv.core.StremioCore
-import io.github.peerless2012.ass.media.AssHandler
-import io.github.peerless2012.ass.media.render.AssRenderer
 
 // How subtitles look and when they show: the style, its panel, and the delay.
 
@@ -159,32 +148,6 @@ fun SubtitleView.apply(style: SubtitleStyle, controlsVisible: Boolean = false) {
     // They move up while the controls are on screen.
     val padding = 0.06f + style.offset.coerceIn(0, 90) / 100f
     setBottomPaddingFraction(if (controlsVisible) maxOf(padding, 0.3f) else padding)
-}
-
-/** How much later subtitles show than their file says, in microseconds. Negative is earlier. */
-class SubtitleDelay {
-    @Volatile
-    var us: Long = 0
-}
-
-/** The usual renderers plus libass's, with the subtitle ones running [delay] behind. */
-class DelayedSubtitleRenderers(context: Context, private val ass: AssHandler, private val delay: SubtitleDelay) : RenderersFactory {
-    private val default = DefaultRenderersFactory(context).setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
-
-    override fun createRenderers(
-        eventHandler: Handler,
-        videoRendererEventListener: VideoRendererEventListener,
-        audioRendererEventListener: AudioRendererEventListener,
-        textRendererOutput: TextOutput,
-        metadataRendererOutput: MetadataOutput,
-    ): Array<Renderer> {
-        val renderers = default.createRenderers(eventHandler, videoRendererEventListener, audioRendererEventListener, textRendererOutput, metadataRendererOutput)
-        return (renderers.map { if (it.trackType == androidx.media3.common.C.TRACK_TYPE_TEXT) Delayed(it) else it } + Delayed(AssRenderer(ass))).toTypedArray()
-    }
-
-    private inner class Delayed(renderer: Renderer) : ForwardingRenderer(renderer) {
-        override fun render(positionUs: Long, elapsedRealtimeUs: Long) = super.render(positionUs - delay.us, elapsedRealtimeUs)
-    }
 }
 
 private val SIZES = listOf(50, 60, 75, 85, 100, 115, 125, 150, 175, 200, 250)

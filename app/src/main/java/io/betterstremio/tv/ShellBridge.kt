@@ -56,7 +56,7 @@ class ShellBridge(
             // useShell() reads [_, name, _, value].
             properties.put(JSONArray().put(0).put(name).put(0).put(value))
         }
-        property("shellVersion", "${BuildConfig.VERSION_NAME}-androidtv")
+        property("shellVersion", "${BuildConfig.VERSION_NAME}-${BuildConfig.FLAVOR}")
         property("streamingServerUrl", STREAMING_SERVER_URL)
         property("gpuVideoProcessing", "false")
         property("nativeAssSubtitles", "false")

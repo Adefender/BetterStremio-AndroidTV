@@ -37,17 +37,22 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 @UnstableApi
-class WebUiActivity : Activity(), ShellBridge.Delegate {
+open class WebUiActivity : Activity(), ShellBridge.Delegate {
 
-    private lateinit var webView: WebView
-    private lateinit var playerView: PlayerView
+    protected lateinit var root: FrameLayout
+    protected lateinit var webView: WebView
+    protected lateinit var playerView: PlayerView
     private lateinit var splash: TextView
-    private lateinit var bridge: ShellBridge
-    private lateinit var player: MpvPlayer
+    protected lateinit var bridge: ShellBridge
+    protected lateinit var player: MpvPlayer
+
+    /** Appended to the user agent; android-shell.js reads it. */
+    protected open val agent = "BetterStremioTV/${BuildConfig.VERSION_NAME}"
 
     private val main = Handler(Looper.getMainLooper())
     private var pageLoaded = false
     private var lastExitBackPress = 0L
+    protected var lastBackPress = 0L
     private var fullscreen = false
     private var appReady = false
     private var pendingOpenMedia: String? = null
@@ -57,7 +62,7 @@ class WebUiActivity : Activity(), ShellBridge.Delegate {
         super.onCreate(savedInstanceState)
         NodeRunner.start(this)
 
-        val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
 
         // Video sits under a transparent WebView, the same layering stremio-shell-ng uses
         // with mpv: ShellVideo clears the page background while a video plays.
@@ -94,10 +99,11 @@ class WebUiActivity : Activity(), ShellBridge.Delegate {
             onPlayingChanged = { playing ->
                 if (playing) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                onPlayingChanged(playing)
             },
         )
 
-        WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
+        WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG || BuildConfig.DEV_HOOKS)
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -106,7 +112,7 @@ class WebUiActivity : Activity(), ShellBridge.Delegate {
             mediaPlaybackRequiresUserGesture = false
             mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
             cacheMode = WebSettings.LOAD_DEFAULT
-            userAgentString = "$userAgentString BetterStremioTV/${BuildConfig.VERSION_NAME}"
+            userAgentString = "$userAgentString $agent"
         }
         webView.addJavascriptInterface(bridge, "AndroidShell")
         webView.webChromeClient = object : WebChromeClient() {
@@ -123,6 +129,8 @@ class WebUiActivity : Activity(), ShellBridge.Delegate {
                 return true
             }
 
+            override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) = onRoute(url)
+
             override fun onPageFinished(view: WebView, url: String) {
                 if (!pageLoaded) {
                     pageLoaded = true
@@ -130,6 +138,7 @@ class WebUiActivity : Activity(), ShellBridge.Delegate {
                         splash.visibility = View.GONE
                     }.start()
                     webView.requestFocus()
+                    onWebUiReady()
                 }
             }
         }
@@ -144,6 +153,13 @@ class WebUiActivity : Activity(), ShellBridge.Delegate {
         handleViewIntent(intent)
         waitForWebUi()
     }
+
+    protected open fun onPlayingChanged(playing: Boolean) = Unit
+
+    /** The page moved to [url]; its route is after the #. */
+    protected open fun onRoute(url: String) = Unit
+
+    protected open fun onWebUiReady() = Unit
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -170,7 +186,7 @@ class WebUiActivity : Activity(), ShellBridge.Delegate {
         handleBack()
     }
 
-    private fun match() = FrameLayout.LayoutParams(
+    protected fun match() = FrameLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
     )
 
@@ -240,11 +256,7 @@ class WebUiActivity : Activity(), ShellBridge.Delegate {
             "mpv-set-prop" -> args.optJSONArray(1)?.let { player.setProp(it.optString(0), unwrap(it.opt(1))) }
             "mpv-observe-prop" -> player.observeProp(args.optString(1))
             "win-set-visibility" -> {
-                fullscreen = args.optJSONObject(1)?.optBoolean("fullscreen", fullscreen) ?: fullscreen
-                bridge.signal(
-                    "win-visibility-changed",
-                    JSONObject().put("visible", true).put("visibility", 1).put("isFullscreen", fullscreen)
-                )
+                onFullscreenRequested(args.optJSONObject(1)?.optBoolean("fullscreen", fullscreen) ?: fullscreen)
             }
             "quit" -> finish()
             "app-ready" -> {
@@ -255,6 +267,13 @@ class WebUiActivity : Activity(), ShellBridge.Delegate {
             else -> return false
         }
         return true
+    }
+
+    protected open fun onFullscreenRequested(on: Boolean) = reportFullscreen(on)
+
+    protected fun reportFullscreen(on: Boolean) {
+        fullscreen = on
+        bridge.signal("win-visibility-changed", JSONObject().put("visible", true).put("visibility", 1).put("isFullscreen", on))
     }
 
     private fun unwrap(value: Any?): Any? = if (value == JSONObject.NULL) null else value
@@ -306,6 +325,7 @@ class WebUiActivity : Activity(), ShellBridge.Delegate {
         }
         webView.evaluateJavascript("window.__androidBackBegin && window.__androidBackBegin()", null)
         val now = SystemClock.uptimeMillis()
+        lastBackPress = now
         // Scan code 1 (evdev KEY_ESC) so the page sees event.code === 'Escape', not just key.
         for (action in intArrayOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
             webView.dispatchKeyEvent(
@@ -330,9 +350,21 @@ class WebUiActivity : Activity(), ShellBridge.Delegate {
 
     // ------------------------------------------------------------------ lifecycle
 
+    /** Whether losing the foreground stops playback; not in picture-in-picture. */
+    protected open fun pausesWhenCovered() = true
+
     override fun onPause() {
         super.onPause()
         // Going Home or to the screensaver pauses playback; the UI sees pause=true.
+        if (pausesWhenCovered()) pausePlayback()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        pausePlayback()
+    }
+
+    private fun pausePlayback() {
         player.pause()
         webView.onPause()
     }

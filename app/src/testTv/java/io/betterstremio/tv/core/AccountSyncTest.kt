@@ -18,7 +18,7 @@ class AccountSyncTest {
     private var failWrites = false
 
     // The account
-    private var addons = JSONArray(File("src/test/resources/addons.json").readText())
+    private var addons = JSONArray(File("src/testTv/resources/addons.json").readText())
     private var user = user(feature = true, board = """[3,[-1,"Mine"],2]""")
     private var item: JSONObject? = settingsItem("""{"version":1,"order":["builtin:downloads","builtin:continue-watching"],"builtins":{"continue-watching":{"hidden":true}},"catalogs":{},"layouts":{"other":{"view":"grid","future":7}},"spotlightSource":"continue-watching","calendarRows":[],"newField":{"a":1}}""")
 

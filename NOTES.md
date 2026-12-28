@@ -1,5 +1,11 @@
 # Status and what's left
 
+## Phone app 0.1.0, 2026-12-28
+
+Tested on an emulator (a TV image at phone size, so no phone hardware): browsing, playback, embedded audio and subtitles, ASS styling,
+rotation, every touch gesture, Back, Home, the keyboard, stremio:// links, and updating itself.
+Not tested: a real phone, picture-in-picture (the emulator has none), status bar and camera cut-out spacing, logging in, torrents.
+
 ## Tested on the TV (Philips TPM191E, Android 12, 32-bit ARM, 2 GB), 2026-12-21
 - Login by code, synced catalog order and titles, BetterStremio row layouts, Continue Watching.
 - Home, Details, streams, Discover, Library, Calendar (Month, Week, Countdowns), Search, Addons, Settings.
