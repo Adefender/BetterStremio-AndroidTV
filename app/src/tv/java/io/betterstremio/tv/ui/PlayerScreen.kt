@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -85,6 +86,10 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.stremio.core.Field
 import io.betterstremio.tv.core.Actions
+import io.betterstremio.tv.core.SkipKind
+import io.betterstremio.tv.core.SkipPart
+import io.betterstremio.tv.core.SkipSettings
+import io.betterstremio.tv.core.SkipTimes
 import io.betterstremio.tv.core.StremioCore
 import io.betterstremio.tv.core.chooseSubtitle
 import io.betterstremio.tv.core.sameLanguage
@@ -98,6 +103,10 @@ import com.stremio.core.models.Player as CorePlayer
 
 private const val SERVER = "http://127.0.0.1:11470"
 private const val SEEK_STEP_MS = 10_000L
+/** How long OK skips instead of pausing, once an opening or ending begins. */
+private const val SKIP_PROMPT_MS = 10_000L
+/** With more than this after the ending there's a scene or preview to see before the next episode. */
+private const val AFTER_ENDING_MS = 25_000L
 
 private enum class Panel { NONE, SUBTITLES, STYLE, AUDIO, SPEED }
 
@@ -243,6 +252,12 @@ fun PlayerScreen(screen: Screen.Play) {
         }
     }
 
+    fun playNext() {
+        val meta = core?.metaItem?.ready ?: return
+        Actions.playerNextVideo()
+        nav.replace(Screen.Details(meta.type, meta.id, (nextVideo ?: return).id, continueFrom))
+    }
+
     // Set once the viewer picks subtitles, or the automatic choice is made.
     var subtitlesChosen by remember { mutableStateOf(false) }
 
@@ -260,6 +275,54 @@ fun PlayerScreen(screen: Screen.Play) {
         position = target
         if (duration > 0) Actions.playerSeek(target, duration)
         touch()
+    }
+
+    val skipSettings = remember { SkipSettings.load(context) }
+    var skipParts by remember { mutableStateOf(emptyList<SkipPart>()) }
+    LaunchedEffect(started, duration > 0) {
+        if (!started || duration <= 0 || skipSettings.order.sources.isEmpty()) return@LaunchedEffect
+        val videoId = screen.subtitlesPath?.id ?: screen.streamRequest?.path?.id
+        // The episode list, for shows numbered across seasons.
+        withTimeoutOrNull(4000) { snapshotFlow { core?.metaItem?.ready }.first { it != null } }
+        val episodes = core?.metaItem?.ready?.videos.orEmpty().mapNotNull { video -> video.seriesInfo?.let { it.season.toInt() to it.episode.toInt() } }
+        skipParts = SkipTimes.load(context, videoId, duration, skipSettings.order, episodes)
+    }
+    val endingLeadsOn = { part: SkipPart -> nextVideo != null && duration - part.endMs < AFTER_ENDING_MS }
+    val skipPart = SkipTimes.partAt(skipParts, position)
+        // Without a next episode there's nothing after the ending to skip to.
+        ?.takeIf { it.kind != SkipKind.ENDING || endingLeadsOn(it) || duration - it.endMs > 5_000 }
+    val skipLabel = when (skipPart?.kind) {
+        SkipKind.RECAP -> "Skip Recap"
+        SkipKind.INTRO -> "Skip Intro"
+        SkipKind.ENDING -> if (endingLeadsOn(skipPart)) "Next Episode" else "Skip Ending"
+        null -> null
+    }
+    // While this is set and the controls are hidden, OK skips. Later the button is among the controls.
+    var skipPrompt by remember { mutableStateOf(false) }
+    var skipFocused by remember { mutableStateOf(false) }
+
+    fun skip(part: SkipPart) {
+        skipPrompt = false
+        skipFocused = false
+        if (part.kind == SkipKind.ENDING && endingLeadsOn(part)) return playNext()
+        exo.seekTo(part.endMs)
+        position = part.endMs
+        Actions.playerSeek(part.endMs, duration)
+        controlsVisible = false
+    }
+
+    val skippedAlone = remember { mutableSetOf<SkipPart>() }
+    LaunchedEffect(skipPart) {
+        skipPrompt = skipPart != null
+        if (skipPart == null) return@LaunchedEffect
+        // Once: who goes back wants to see it.
+        if (skipSettings.automatic && skipPart.kind != SkipKind.ENDING && skippedAlone.add(skipPart)) return@LaunchedEffect skip(skipPart)
+        var left = SKIP_PROMPT_MS
+        while (left > 0) {
+            delay(250)
+            if (playing && !controlsVisible) left -= 250
+        }
+        skipPrompt = false
     }
 
     val styledTrack = style.keepAssStyle && tracks.groups.any { it.type == C.TRACK_TYPE_TEXT && it.isSelected && it.getTrackFormat(0).isAss }
@@ -383,10 +446,19 @@ fun PlayerScreen(screen: Screen.Play) {
                 lastInteraction = System.currentTimeMillis()
             }
             controlsVisible && playing -> controlsVisible = false
+            !controlsVisible && skipPrompt -> skipPrompt = false
             else -> nav.pop()
         }
     }
-    BackHandler { goBack() }
+    // Android 16 delivers one press twice: as a key and as a back gesture.
+    val lastBack = remember { longArrayOf(0L) }
+    fun backPressed(acts: Boolean) {
+        val now = android.os.SystemClock.uptimeMillis()
+        val again = now - lastBack[0] < 300
+        lastBack[0] = now
+        if (acts && !again) goBack()
+    }
+    BackHandler { backPressed(true) }
 
     val rootFocus = remember { FocusRequester() }
     val playFocus = remember { FocusRequester() }
@@ -415,7 +487,7 @@ fun PlayerScreen(screen: Screen.Play) {
             .onPreviewKeyEvent { event ->
                 if (event.key == Key.Back) {
                     // Compose would spend the first Back on moving focus out of the controls.
-                    if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) goBack()
+                    backPressed(event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0)
                     return@onPreviewKeyEvent true
                 }
                 if (okHeld && event.key.isOk) {
@@ -437,7 +509,7 @@ fun PlayerScreen(screen: Screen.Play) {
                                 Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
                                     seekFocused = false
                                     okHeld = true
-                                    togglePlay()
+                                    if (skipPrompt && skipPart != null) skip(skipPart) else togglePlay()
                                     true
                                 }
                                 Key.DirectionUp, Key.DirectionDown -> {
@@ -498,20 +570,20 @@ fun PlayerScreen(screen: Screen.Play) {
                         .fillMaxWidth()
                         .padding(horizontal = 48.dp, vertical = 30.dp),
                 ) {
-                    Text(screen.title, style = Type.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(Modifier.heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(screen.title, style = Type.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        if (skipPart != null && skipLabel != null) {
+                            Spacer(Modifier.width(16.dp))
+                            SkipButton(skipLabel, Modifier.onFocusChanged { skipFocused = it.isFocused }) { skip(skipPart) }
+                        }
+                    }
                     Spacer(Modifier.height(14.dp))
                     SeekBar(position, duration, onSeek = { seekBy(it) }, onOk = { togglePlay() }, modifier = Modifier.focusRequester(seekFocus))
                     Spacer(Modifier.height(16.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         ControlButton(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, Modifier.focusRequester(playFocus)) { togglePlay() }
                         if (nextVideo != null) {
-                            ControlButton(Icons.Filled.SkipNext) {
-                                val meta = core?.metaItem?.ready
-                                if (meta != null) {
-                                    Actions.playerNextVideo()
-                                    nav.replace(Screen.Details(meta.type, meta.id, nextVideo.id, continueFrom))
-                                }
-                            }
+                            ControlButton(Icons.Filled.SkipNext) { playNext() }
                         }
                         ControlButton(Icons.Outlined.FastRewind) { seekBy(-SEEK_STEP_MS * 3) }
                         Spacer(Modifier.width(16.dp))
@@ -530,6 +602,24 @@ fun PlayerScreen(screen: Screen.Play) {
                         Text("${formatTime(position)} / ${formatTime(duration)}", style = Type.label)
                     }
                 }
+            }
+        }
+
+        AnimatedVisibility(
+            skipPrompt && skipPart != null && !controlsVisible && panel == Panel.NONE,
+            Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 90.dp),
+            enter = fadeIn(),
+            exit = fadeOut(),
+        ) {
+            // The label is gone before it has faded out.
+            val label = remember { skipLabel.orEmpty() }
+            Row(
+                Modifier.background(Color.White, RoundedCornerShape(10.dp)).padding(horizontal = 18.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Filled.SkipNext, null, tint = Color.Black, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(label, style = Type.label.copy(color = Color.Black))
             }
         }
 
@@ -596,6 +686,15 @@ fun PlayerScreen(screen: Screen.Play) {
                     touch()
                 },
             )
+        }
+    }
+
+    // The part ended while its button had the focus.
+    val skipGone = skipPart == null
+    LaunchedEffect(skipGone) {
+        if (skipGone && skipFocused) {
+            skipFocused = false
+            runCatching { playFocus.requestFocus() }
         }
     }
 
@@ -750,6 +849,28 @@ private fun ControlButton(icon: ImageVector, modifier: Modifier = Modifier, onCl
         ),
     ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Icon(icon, null, modifier = Modifier.size(24.dp)) }
+    }
+}
+
+@Composable
+private fun SkipButton(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier.height(40.dp),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = Color(0x55FFFFFF),
+            contentColor = Color.White,
+            focusedContainerColor = Color.White,
+            focusedContentColor = Color.Black,
+        ),
+    ) {
+        Row(Modifier.fillMaxHeight().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.SkipNext, null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(label, style = Type.label.copy(color = Color.Unspecified))
+        }
     }
 }
 

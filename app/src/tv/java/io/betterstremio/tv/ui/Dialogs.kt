@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -36,6 +37,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
@@ -44,6 +46,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
+import kotlinx.coroutines.delay
 
 @Composable
 fun DialogCard(title: String, onDismiss: () -> Unit, content: @Composable () -> Unit) {
@@ -66,7 +69,17 @@ fun DialogCard(title: String, onDismiss: () -> Unit, content: @Composable () -> 
 fun OptionsDialog(title: String, options: List<Pair<String, String>>, selected: String, onPick: (String) -> Unit, onDismiss: () -> Unit) {
     val focus = remember { FocusRequester() }
     DialogCard(title, onDismiss) {
-        LazyColumn(Modifier.heightIn(max = 380.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        // The dialog's window puts the focus on the first option when it opens.
+        val windowFocused = LocalWindowInfo.current.isWindowFocused
+        LaunchedEffect(windowFocused) {
+            if (!windowFocused) return@LaunchedEffect
+            repeat(3) {
+                runCatching { focus.requestFocus() }
+                delay(50)
+            }
+        }
+        val list = rememberLazyListState(options.indexOfFirst { it.first == selected }.coerceAtLeast(0))
+        LazyColumn(Modifier.heightIn(max = 380.dp), list, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             items(options.size) { index ->
                 val (value, label) = options[index]
                 Surface(
@@ -88,7 +101,6 @@ fun OptionsDialog(title: String, options: List<Pair<String, String>>, selected: 
             }
         }
     }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 }
 
 /** A text box: OK opens the on-screen keyboard, its Search/Done key confirms. */

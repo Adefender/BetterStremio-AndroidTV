@@ -31,6 +31,8 @@ import com.stremio.core.models.StreamingServer
 import io.betterstremio.tv.ServerFile
 import io.betterstremio.tv.WebUiActivity
 import io.betterstremio.tv.core.Actions
+import io.betterstremio.tv.core.SkipOrder
+import io.betterstremio.tv.core.SkipSettings
 import io.betterstremio.tv.core.StremioCore
 import io.betterstremio.tv.core.Updater
 import io.betterstremio.tv.core.rememberCoreState
@@ -52,6 +54,8 @@ fun SettingsScreen() {
     val ctx by rememberCoreState(Field.CTX) { StremioCore.get(it, Ctx) }
     val server by rememberCoreState(Field.STREAMING_SERVER) { StremioCore.get(it, StreamingServer) }
     var menu by remember { mutableStateOf<String?>(null) }
+    var skip by remember { mutableStateOf(SkipSettings.load(context)) }
+    var skipMenu by remember { mutableStateOf<String?>(null) }
     var confirmLogout by remember { mutableStateOf(false) }
     val settings = ctx?.profile?.settings
 
@@ -96,6 +100,16 @@ fun SettingsScreen() {
                     ChipButton("First choice", onClick = { menu = "audio" })
                     Spacer(Modifier.width(10.dp))
                     ChipButton("Second choice", onClick = { menu = "audio2" })
+                }
+            }
+            item {
+                val off = skip.order == SkipOrder.OFF
+                SettingRow("Skip intros and endings", skip.order.label + if (off) "" else if (skip.automatic) " · skips by itself" else " · with a button") {
+                    ChipButton("Sources", onClick = { skipMenu = "sources" })
+                    if (!off) {
+                        Spacer(Modifier.width(10.dp))
+                        ChipButton("How", onClick = { skipMenu = "how" })
+                    }
                 }
             }
             item {
@@ -144,6 +158,27 @@ fun SettingsScreen() {
                 menu = null
             },
             onDismiss = { menu = null },
+        )
+    }
+    fun saveSkip(next: SkipSettings) {
+        skip = next
+        next.save(context)
+        skipMenu = null
+    }
+    when (skipMenu) {
+        "sources" -> OptionsDialog(
+            "Times from introdb.app and aniskip.com. The second is asked when the first has none.",
+            SkipOrder.entries.map { it.name to it.label },
+            skip.order.name,
+            onPick = { saveSkip(skip.copy(order = SkipOrder.valueOf(it))) },
+            onDismiss = { skipMenu = null },
+        )
+        "how" -> OptionsDialog(
+            "Intros and recaps",
+            listOf("false" to "Show a button", "true" to "Skip by itself"),
+            skip.automatic.toString(),
+            onPick = { saveSkip(skip.copy(automatic = it.toBoolean())) },
+            onDismiss = { skipMenu = null },
         )
     }
     if (confirmLogout) {

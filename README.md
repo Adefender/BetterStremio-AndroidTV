@@ -86,6 +86,17 @@ TV: Stremio stores them per device, not in the account.
 Settings has a first and a second choice for audio and for subtitles (Stremio's own settings, per device). Subtitles are chosen by
 `core/Languages.kt`: first language in the file, first language from an add-on, then the second language the same way.
 
+## Skipping intros and endings
+
+A button appears for the recap, the opening and the ending (then it's *Next Episode*). OK presses it for 10 s; after that it's among the
+controls. Settings → Skip intros and endings has the order of the sources, using only one, skipping by itself, and off.
+
+- `core/SkipTimes.kt` asks [IntroDB](https://introdb.app) (all shows) and [AniSkip](https://api.aniskip.com) (anime) when an episode starts.
+  They get the show's ID and the episode number, nothing about the account. The second is asked only for what the first doesn't have.
+- `core/AnimeMap.kt` finds AniSkip's MyAnimeList entry with `app/src/tv/assets/anime-map.tsv`. Before a release, `node scripts/anime-map.js`
+  updates it from [Fribb/anime-lists](https://github.com/Fribb/anime-lists) and [Anime-Lists](https://github.com/Anime-Lists/anime-lists).
+- People submit the times, so some are off, mostly when the video is another cut.
+
 ## Add-ons
 
 The Addons page lists the installed add-ons and Stremio's catalogs of others. Add-ons are configured on a phone:
@@ -167,6 +178,7 @@ GPL-3.0, see `LICENSE`. Parts of a release under other licences:
 | [ass-media](https://github.com/peerless2012/ass-android) / [libass](https://github.com/libass/libass) | MIT / ISC |
 | [ZXing](https://github.com/zxing/zxing) (QR codes) | Apache-2.0 |
 | [nodejs-mobile](https://github.com/nodejs-mobile/nodejs-mobile) | MIT |
+| `anime-map.tsv`, from [Fribb/anime-lists](https://github.com/Fribb/anime-lists) | ODbL 1.0 |
 | AndroidX, Media3, Compose, Coil | Apache-2.0 |
 
 Stremio is a trademark of its owner.
