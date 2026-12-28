@@ -1,7 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- New episode alerts, also after the phone restarted. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
     <application android:theme="@style/PhoneTheme">
+        <service android:name=".EpisodeCheck" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <activity
             android:name=".PhoneActivity"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|density|fontScale"

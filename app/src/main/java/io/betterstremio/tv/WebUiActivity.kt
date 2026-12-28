@@ -209,13 +209,47 @@ open class WebUiActivity : Activity(), ShellBridge.Delegate {
                 if (ok) break
                 Thread.sleep(300)
             }
+            // The page asks for the streaming server once, as it opens. On the first start that is still being downloaded.
+            val serverReady = ok && serverAnswersWithin(SERVER_WAIT_MS)
             main.post {
                 if (ok) webView.loadUrl(WEB_UI_URL)
                 else splash.text = getString(R.string.start_failed)
             }
-            if (ok) checkServerPort()
+            if (!ok) return@Thread
+            checkServerPort()
+            if (!serverReady) reloadOnceServerAnswers()
         }.start()
     }
+
+    private fun serverAnswersWithin(millis: Long): Boolean {
+        val deadline = SystemClock.elapsedRealtime() + millis
+        while (!NodeRunner.serverAnswers()) {
+            if (isDestroyed || SystemClock.elapsedRealtime() > deadline) return false
+            ServerFile.status.value?.let { status -> main.post { splash.text = getString(R.string.first_start, status) } }
+            Thread.sleep(250)
+        }
+        return true
+    }
+
+    private fun reloadOnceServerAnswers() {
+        while (!NodeRunner.serverAnswers()) {
+            if (isDestroyed) return
+            Thread.sleep(3000)
+        }
+        while (!canReload) {
+            if (isDestroyed) return
+            Thread.sleep(1000)
+        }
+        main.post {
+            if (isDestroyed) return@post
+            pageLoaded = false
+            webView.reload()
+        }
+    }
+
+    /** Whether opening the page again wouldn't interrupt anything. */
+    @Volatile
+    protected var canReload = true
 
     /** Warns when another app (the official Stremio app's server) already holds port 11470. */
     private fun checkServerPort() {
@@ -382,6 +416,8 @@ open class WebUiActivity : Activity(), ShellBridge.Delegate {
 
     companion object {
         const val WEB_UI_URL = "http://127.0.0.1:11480/"
+
+        private const val SERVER_WAIT_MS = 25_000L
 
         // Long enough for popups to finish their close animation and leave the DOM.
         private const val BACK_CHECK_DELAY_MS = 450L

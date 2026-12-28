@@ -23,16 +23,27 @@ enum class SkipOrder(val label: String, val sources: List<SkipSource>) {
     OFF("Off", emptyList()),
 }
 
-/** Kept on the device: the web app would drop a synced setting that it doesn't know. */
+/** Follows the account like the other settings. Also kept on the device, for older versions of the web app drop it there. */
 data class SkipSettings(val order: SkipOrder = SkipOrder.INTRODB_FIRST, val automatic: Boolean = false) {
-    fun save(context: Context) = prefs(context).edit().putString("order", order.name).putBoolean("automatic", automatic).apply()
+    fun save(context: Context) {
+        prefs(context).edit().putString("order", order.name).putBoolean("automatic", automatic).apply()
+        AccountSync.editSetting(STORAGE_KEY) { JSONObject().put("order", order.name).put("automatic", automatic).toString() }
+    }
 
     companion object {
+        const val STORAGE_KEY = "betterstremio.skip"
+
         private fun prefs(context: Context) = context.getSharedPreferences("skip", Context.MODE_PRIVATE)
 
-        fun load(context: Context) = prefs(context).let { prefs ->
+        fun load(context: Context) = parse(AccountSync.prefs.value.betterStremio[STORAGE_KEY]) ?: prefs(context).let { prefs ->
             SkipSettings(SkipOrder.entries.firstOrNull { it.name == prefs.getString("order", null) } ?: SkipOrder.INTRODB_FIRST, prefs.getBoolean("automatic", false))
         }
+
+        /** As the web app stores them. */
+        internal fun parse(json: String?): SkipSettings? = runCatching {
+            val value = JSONObject(json ?: return null)
+            SkipSettings(SkipOrder.valueOf(value.getString("order")), value.optBoolean("automatic"))
+        }.getOrNull()
     }
 }
 

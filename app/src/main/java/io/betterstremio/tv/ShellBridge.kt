@@ -66,6 +66,8 @@ class ShellBridge(
         property("pictureInPicture", "false")
         // Settings > Help then has a button that sends check-for-updates.
         property("appUpdates", "true")
+        // The page then lists the library's shows with followed-shows, and has a switch that sends episode-alerts.
+        property("episodeAlerts", (BuildConfig.FLAVOR == "phone").toString())
         send(
             JSONObject()
                 .put("id", 0)

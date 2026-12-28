@@ -19,6 +19,8 @@ sealed interface Screen {
         val continueFrom: ContinueFrom? = null,
         /** Open the streams of [videoId] instead of the episode list. */
         val openStreams: Boolean = false,
+        /** Tells apart two visits right after each other, from the TV's home screen. */
+        val visit: Long = 0,
     ) : Screen
 
     data object SubtitleStyle : Screen

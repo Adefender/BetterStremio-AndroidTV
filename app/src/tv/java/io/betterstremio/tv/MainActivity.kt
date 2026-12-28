@@ -3,6 +3,7 @@ package io.betterstremio.tv
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
+import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -26,7 +27,9 @@ import com.stremio.core.Field
 import com.stremio.core.models.Ctx
 import io.betterstremio.tv.core.AccountSync
 import io.betterstremio.tv.core.Actions
+import io.betterstremio.tv.core.OpenRequest
 import io.betterstremio.tv.core.StremioCore
+import io.betterstremio.tv.core.WatchNext
 import io.betterstremio.tv.core.rememberCoreState
 import io.betterstremio.tv.ui.BetterStremioTheme
 import io.betterstremio.tv.ui.StartingLogo
@@ -46,9 +49,12 @@ import kotlin.concurrent.thread
 /** The native TV app: Stremio's core with a Compose for TV interface. */
 class MainActivity : ComponentActivity() {
     private var lastBackAt = 0L
+    /** From a card on the TV's home screen, until it is opened. */
+    private var openRequest by mutableStateOf<OpenRequest?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) openRequest = WatchNext.read(intent)
         setContent {
             BetterStremioTheme {
                 val navigator = remember { Navigator() }
@@ -61,6 +67,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        WatchNext.read(intent)?.let { openRequest = it }
     }
 
     override fun onStart() {
@@ -105,6 +117,13 @@ class MainActivity : ComponentActivity() {
                     delay(5 * 60_000)
                 }
             }
+        }
+
+        LaunchedEffect(openRequest) {
+            val request = openRequest ?: return@LaunchedEffect
+            openRequest = null
+            navigator.openTab(Tab.HOME)
+            navigator.push(Screen.Details(request.type, request.id, request.videoId, openStreams = request.videoId != null, visit = System.nanoTime()))
         }
 
         val context = LocalContext.current
@@ -164,9 +183,20 @@ class MainActivity : ComponentActivity() {
         // Each screen keeps its scroll position and focus while other screens are on top of it.
         val stateHolder = rememberSaveableStateHolder()
         val screen = navigator.current
-        val key = when (screen) {
+        fun keyOf(index: Int, screen: Screen) = when (screen) {
             is Screen.Main -> "main:${screen.tab}"
-            else -> "${navigator.stack.lastIndex}:$screen"
+            else -> "$index:$screen"
+        }
+        val key = keyOf(navigator.stack.lastIndex, screen)
+        // A closed page starts afresh when it is opened again; only the tabs are remembered.
+        val visited = remember { mutableSetOf<String>() }
+        LaunchedEffect(key) {
+            val open = navigator.stack.mapIndexed(::keyOf).toSet()
+            visited.filter { it !in open && !it.startsWith("main:") }.forEach {
+                stateHolder.removeState(it)
+                visited.remove(it)
+            }
+            visited += key
         }
         if (screen is Screen.Main) UpdatePrompt()
         stateHolder.SaveableStateProvider(key) {

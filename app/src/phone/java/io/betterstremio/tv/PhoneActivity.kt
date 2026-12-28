@@ -1,8 +1,10 @@
 package io.betterstremio.tv
 
+import android.Manifest
 import android.app.AlertDialog
 import android.app.PictureInPictureParams
 import android.content.Context
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Color
@@ -60,6 +62,9 @@ class PhoneActivity : WebUiActivity() {
             window.attributes = window.attributes.apply { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES }
         }
         super.onCreate(savedInstanceState)
+        EpisodeAlerts.createChannel(this)
+        // Tests only: announce what came out in the days before.
+        if (BuildConfig.DEV_HOOKS) intent.getStringExtra("alertsDays")?.let { EpisodeAlerts.setSince(this, System.currentTimeMillis() - it.toLong() * 86_400_000) }
 
         hint = TextView(this).apply {
             setTextColor(Color.WHITE)
@@ -111,6 +116,7 @@ class PhoneActivity : WebUiActivity() {
         val now = url.substringAfter('#', "").startsWith("/player")
         if (now == inPlayer) return
         inPlayer = now
+        canReload = !now
         setFullscreen(now)
         if (!now) window.attributes = window.attributes.apply { screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE }
         updatePictureInPicture()
@@ -150,9 +156,47 @@ class PhoneActivity : WebUiActivity() {
                 Updater.forgetPostponed(this)
                 Updater.check(this)
             }
+            "followed-shows" -> args.optJSONArray(1)?.let {
+                EpisodeAlerts.follow(this, it)
+                askForAlerts()
+            }
+            "episode-alerts" -> {
+                if (args.length() > 1) switchAlerts(args.optBoolean(1))
+                reportAlerts()
+            }
             else -> return super.onShellMethod(method, args)
         }
         return true
+    }
+
+    // ------------------------------------------------------------------ new episode alerts
+
+    private fun reportAlerts() = bridge.signal("episode-alerts", EpisodeAlerts.isWanted(this) && EpisodeAlerts.isAllowed(this))
+
+    private fun askForAlerts() {
+        if (Build.VERSION.SDK_INT >= 33 && !inPlayer && !EpisodeAlerts.isAllowed(this) && EpisodeAlerts.shouldAsk(this)) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), ASK_ALERTS)
+        }
+    }
+
+    private fun switchAlerts(on: Boolean) {
+        EpisodeAlerts.setWanted(this, on)
+        if (!on || EpisodeAlerts.isAllowed(this)) return
+        if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), ASK_ALERTS_SWITCH) else openAlertSettings()
+    }
+
+    private fun openAlertSettings() {
+        val intent = Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName)
+        runCatching { startActivity(intent) }
+    }
+
+    override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(code, permissions, results)
+        // Android doesn't ask a third time; then only its settings can allow them.
+        if (code == ASK_ALERTS_SWITCH && Build.VERSION.SDK_INT >= 33 && !EpisodeAlerts.isAllowed(this) &&
+            !shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
+        ) openAlertSettings()
+        reportAlerts()
     }
 
     private fun slide(what: String, phase: String, by: Float) {
@@ -233,6 +277,7 @@ class PhoneActivity : WebUiActivity() {
         super.onResume()
         resumed = true
         if (updates == null) return
+        reportAlerts()
         Updater.checkInBackground(this)
         offerUpdate()
     }
@@ -281,5 +326,7 @@ class PhoneActivity : WebUiActivity() {
 
     private companion object {
         const val SEEK_MS = 10_000L
+        const val ASK_ALERTS = 1
+        const val ASK_ALERTS_SWITCH = 2
     }
 }

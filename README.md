@@ -94,7 +94,7 @@ controls. Settings → Skip intros and endings has the order of the sources, usi
 - `core/SkipTimes.kt` asks [IntroDB](https://introdb.app) (all shows) and [AniSkip](https://api.aniskip.com) (anime) when an episode starts.
   They get the show's ID and the episode number, nothing about the account. The second is asked only for what the first doesn't have.
 - `core/AnimeMap.kt` finds AniSkip's MyAnimeList entry with `app/src/tv/assets/anime-map.tsv`. Before a release, `node scripts/anime-map.js`
-  updates it from [Fribb/anime-lists](https://github.com/Fribb/anime-lists) and [Anime-Lists](https://github.com/Anime-Lists/anime-lists).
+  updates it (copy it to `assets/anime-map.tsv` of the web app, which has the same feature) from [Fribb/anime-lists](https://github.com/Fribb/anime-lists) and [Anime-Lists](https://github.com/Anime-Lists/anime-lists).
 - People submit the times, so some are off, mostly when the video is another cut.
 
 ## Add-ons
@@ -104,6 +104,12 @@ The Addons page lists the installed add-ons and Stremio's catalogs of others. Ad
 - **Configure** shows a QR code of the add-on's own page (settings, signing in again). Afterwards the TV reads the add-on again.
 - **Add with phone** shows a QR code of a page on the TV itself, for pasting an add-on's link. The phone has to be on the same
   network. The page exists only while the code is on screen and answers only under the random path in the code.
+
+## Home screen and alerts
+
+- **TV**: `core/WatchNext.kt` keeps Continue Watching in the Watch Next row of the TV's own home screen.
+- **Phone**: `EpisodeAlerts.kt` announces new episodes of the shows in the library. The page lists them (`useEpisodeAlerts.ts` in the
+  web app), and a background job asks Cinemeta about every two hours.
 
 ## Updates
 

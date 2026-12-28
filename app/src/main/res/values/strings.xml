@@ -2,6 +2,7 @@
 <resources>
     <string name="app_name">Lumière</string>
     <string name="starting">Starting Lumière…</string>
+    <string name="first_start">Starting Lumière for the first time\n%1$s</string>
     <string name="start_failed">The built-in streaming server did not start.\nRestart the app; if it keeps failing, check `adb logcat -s NODEJS NodeRunner`.</string>
     <string name="press_back_again">Press Back again to leave Lumière</string>
     <string name="no_browser">No app can open %1$s</string>

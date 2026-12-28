@@ -5,6 +5,9 @@ import io.betterstremio.tv.core.AccountSync
 import io.betterstremio.tv.core.Actions
 import io.betterstremio.tv.core.CalendarSources
 import io.betterstremio.tv.core.StremioCore
+import io.betterstremio.tv.core.WatchNext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import kotlin.concurrent.thread
 
 class BetterStremioApp : Application() {
@@ -18,6 +21,7 @@ class BetterStremioApp : Application() {
             ensureStreamingServer()
             StremioCore.initialize(this)
             Actions.reloadStreamingServer()
+            WatchNext.start(this, CoroutineScope(SupervisorJob()))
         }
     }
 

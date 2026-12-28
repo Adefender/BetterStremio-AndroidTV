@@ -7,6 +7,12 @@ import org.junit.Test
 import java.io.File
 
 class SkipTimesTest {
+    @Test fun settingsFromTheWebApp() {
+        assertEquals(SkipSettings(SkipOrder.ANISKIP_ONLY, true), SkipSettings.parse("""{"order":"ANISKIP_ONLY","automatic":true}"""))
+        assertNull(SkipSettings.parse("""{"order":"NEW_ONE"}"""))
+        assertNull(SkipSettings.parse(null))
+    }
+
     /** The real list. */
     private val map = AnimeMap { File("src/tv/assets/anime-map.tsv").readLines().asSequence() }
     private fun mal(videoId: String, episodes: List<Pair<Int, Int>> = emptyList()) = map.toMal(EpisodeId.parse(videoId)!!, episodes)

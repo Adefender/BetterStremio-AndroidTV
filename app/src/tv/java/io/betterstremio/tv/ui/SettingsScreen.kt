@@ -33,6 +33,7 @@ import io.betterstremio.tv.WebUiActivity
 import io.betterstremio.tv.core.Actions
 import io.betterstremio.tv.core.SkipOrder
 import io.betterstremio.tv.core.SkipSettings
+import io.betterstremio.tv.core.AccountSync
 import io.betterstremio.tv.core.StremioCore
 import io.betterstremio.tv.core.Updater
 import io.betterstremio.tv.core.rememberCoreState
@@ -54,7 +55,8 @@ fun SettingsScreen() {
     val ctx by rememberCoreState(Field.CTX) { StremioCore.get(it, Ctx) }
     val server by rememberCoreState(Field.STREAMING_SERVER) { StremioCore.get(it, StreamingServer) }
     var menu by remember { mutableStateOf<String?>(null) }
-    var skip by remember { mutableStateOf(SkipSettings.load(context)) }
+    val synced by AccountSync.prefs.collectAsState()
+    var skip by remember(synced.betterStremio[SkipSettings.STORAGE_KEY]) { mutableStateOf(SkipSettings.load(context)) }
     var skipMenu by remember { mutableStateOf<String?>(null) }
     var confirmLogout by remember { mutableStateOf(false) }
     val settings = ctx?.profile?.settings
