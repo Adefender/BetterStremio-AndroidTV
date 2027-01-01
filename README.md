@@ -58,6 +58,7 @@ core/AccountSync      BetterStremio settings (library item "betterstremio:settin
 core/HomeLayout       turns both into Home rows
 core/Addons           installing, updating and removing add-ons; core/PhonePage serves the page for the phone
 core/CalendarData     episodes from Cinemeta, 100 shows per request
+core/MalProgress      episodes watched on MyAnimeList, from the MAL add-on; same rules as the web app
 WebUiActivity         the web app in a WebView (ShellBridge, MpvPlayer, nodejs-project/)
 ```
 
