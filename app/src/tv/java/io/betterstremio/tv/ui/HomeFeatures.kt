@@ -266,6 +266,7 @@ private fun Facts(tile: Tile) {
             }
         }
         if (tile.genres.isNotEmpty()) Text(tile.genres.take(3).joinToString(", "), style = Type.meta.copy(color = Color(0xD9FFFFFF)))
+        MalBadge(tile)
     }
 }
 

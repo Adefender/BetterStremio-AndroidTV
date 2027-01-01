@@ -278,6 +278,7 @@ private fun TimelineEpisode(episode: Episode, aired: Boolean, onClick: () -> Uni
         Column(Modifier.padding(3.dp).alpha(if (aired && !focused) 0.7f else 1f)) {
             Box {
                 SourcePoster(episode, Modifier.fillMaxWidth(), 8.dp)
+                MalBadge(episode, Modifier.align(Alignment.BottomStart).padding(5.dp))
                 if (aired) {
                     Box(
                         Modifier.align(Alignment.TopEnd).padding(5.dp).size(16.dp).background(LibraryColor, CircleShape),
@@ -322,12 +323,16 @@ private fun WeekBanner(episode: Episode, out: Boolean, onWatch: () -> Unit, onDe
                 Spacer(Modifier.height(8.dp))
                 BannerTitle(episode)
                 Spacer(Modifier.height(7.dp))
-                Text(
-                    if (episode.season != null && episode.title.isNotBlank()) "${episode.label} — ${episode.title}" else episode.label,
-                    style = Type.label.copy(color = Color(0xD9FFFFFF), fontWeight = FontWeight.Normal),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        if (episode.season != null && episode.title.isNotBlank()) "${episode.label} — ${episode.title}" else episode.label,
+                        style = Type.label.copy(color = Color(0xD9FFFFFF), fontWeight = FontWeight.Normal),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    MalBadge(episode)
+                }
                 Spacer(Modifier.height(9.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (out) PillButton("Watch", Palette.accent, onWatch, icon = Icons.Filled.PlayArrow)

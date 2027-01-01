@@ -177,6 +177,15 @@ fun TileCard(
                             .padding(horizontal = 7.dp, vertical = 2.dp),
                     )
                 }
+                // On landscape cards the title has the left corner.
+                val titled = effectiveShape == RowShape.LANDSCAPE && image == tile.background
+                MalBadge(
+                    tile,
+                    Modifier
+                        .align(if (titled) Alignment.BottomEnd else Alignment.BottomStart)
+                        .padding(horizontal = if (tile.progress != null) 8.dp else 6.dp)
+                        .padding(bottom = if (tile.progress != null) 16.dp else 6.dp),
+                )
                 tile.progress?.let { progress ->
                     Box(
                         Modifier
@@ -212,7 +221,10 @@ fun HeroInfo(tile: Tile?, modifier: Modifier = Modifier, showDescription: Boolea
     Column(modifier) {
         Text(tile.name, style = Type.heroTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(10.dp))
-        MetaLine(tile)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            MetaLine(tile)
+            MalBadge(tile)
+        }
         if (showDescription && !tile.description.isNullOrBlank()) {
             Spacer(Modifier.height(10.dp))
             Text(tile.description, style = Type.body, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(360.dp))

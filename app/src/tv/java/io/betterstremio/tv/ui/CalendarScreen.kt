@@ -135,6 +135,7 @@ private fun EpisodeRow(episode: Episode, onClick: () -> Unit, extra: String? = n
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            MalBadge(episode, Modifier.padding(horizontal = 10.dp))
             if (!episode.fromLibrary) Text(episode.source, style = Type.small.copy(color = Color.Unspecified), maxLines = 1)
         }
     }

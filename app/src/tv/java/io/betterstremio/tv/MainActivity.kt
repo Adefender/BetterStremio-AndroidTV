@@ -18,6 +18,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -27,6 +28,7 @@ import com.stremio.core.Field
 import com.stremio.core.models.Ctx
 import io.betterstremio.tv.core.AccountSync
 import io.betterstremio.tv.core.Actions
+import io.betterstremio.tv.core.MalProgress
 import io.betterstremio.tv.core.OpenRequest
 import io.betterstremio.tv.core.StremioCore
 import io.betterstremio.tv.core.WatchNext
@@ -117,6 +119,18 @@ class MainActivity : ComponentActivity() {
                     delay(5 * 60_000)
                 }
             }
+        }
+
+        // At start, when the app comes back to the screen, and after the player, as the add-on marks an episode while it plays.
+        val malSource by produceState<String?>(null, ctx) {
+            value = MalProgress.installedSource(applicationContext)
+            // The core may store a change just after it reports it.
+            delay(2_000)
+            value = MalProgress.installedSource(applicationContext)
+        }
+        val playing = navigator.current is Screen.Play
+        LaunchedEffect(malSource, playing) {
+            if (!playing) repeatOnLifecycle(Lifecycle.State.STARTED) { MalProgress.load(malSource) }
         }
 
         LaunchedEffect(openRequest) {

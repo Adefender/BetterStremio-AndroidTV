@@ -150,7 +150,10 @@ private fun CountdownCard(show: ShowCountdown, now: Instant, onWatch: (Episode) 
             ),
         ) {
             Row(Modifier.fillMaxSize().padding(12.dp)) {
-                SourcePoster(show.first, Modifier.fillMaxHeight(), 9.dp)
+                Box {
+                    SourcePoster(show.first, Modifier.fillMaxHeight(), 9.dp)
+                    MalBadge(target, Modifier.align(Alignment.BottomStart).padding(5.dp))
+                }
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f).fillMaxHeight()) {
                     Text(show.first.show, style = Type.label.copy(fontSize = 15.sp, fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
