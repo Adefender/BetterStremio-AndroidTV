@@ -42,7 +42,7 @@ android {
         }
         create("tv") {
             applicationId = "io.betterstremio.tv"
-            release("0.10.0", "$releases/latest", "v")
+            release("0.11.0", "$releases/latest", "v")
         }
         // Its releases must never be the repo's "latest": installed TV apps update from that one.
         create("phone") {

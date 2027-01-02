@@ -1,0 +1,2 @@
+Lio/betterstremio/tv/**;
+HSPLio/betterstremio/tv/**->**(**)**

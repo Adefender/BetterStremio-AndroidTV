@@ -60,6 +60,13 @@ class MalPageTest {
         assertEquals("""{"status":"plan_to_watch"}""", MalPages.changes(null, MalListEntry(MalStatus.PLAN_TO_WATCH, 0, 0)).toString())
     }
 
+    @Test fun findsYoutubeVideos() {
+        for (url in listOf("https://youtu.be/dQw4w9WgXcQ?si=x", "https://www.youtube.com/watch?a=b&v=dQw4w9WgXcQ", "https://www.youtube.com/embed/dQw4w9WgXcQ?rel=0")) {
+            assertEquals("dQw4w9WgXcQ", io.betterstremio.tv.ui.youtubeId(url))
+        }
+        assertNull(io.betterstremio.tv.ui.youtubeId("https://example.com/v.mp4"))
+    }
+
     @Test fun readsPeople() {
         fun node(id: Int, name: String) = """{"id":$id,"name":{"full":"$name"},"image":{"large":"$id.jpg"}}"""
         val people = MalPages.parsePeople(JSONObject("""{"data":{"Media":{

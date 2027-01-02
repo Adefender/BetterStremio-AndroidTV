@@ -1,5 +1,14 @@
 package io.betterstremio.tv.ui
 
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Shader
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
@@ -20,8 +29,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListPrefetchStrategy
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -46,16 +57,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.crossfade
+import coil3.request.transformations
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.style.TextAlign
@@ -104,9 +121,18 @@ fun rememberMalTarget(id: String, isSeries: Boolean, season: Int?, episode: Int?
 
 @Composable
 fun MalButton(target: MalTarget, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    // Loads the page while the button has the focus, so it opens at once.
+    var focused by remember { mutableStateOf(false) }
+    LaunchedEffect(focused, target.malId) {
+        val source = MalProgress.source.value
+        if (focused && source != null && MalPages.cached(target.malId) == null) {
+            launch { MalPages.load(source, target.malId) }
+            if (MalPages.cachedPeople(target.malId) == null) MalPages.loadPeople(target.malId)
+        }
+    }
     Surface(
         onClick = onClick,
-        modifier = modifier.height(44.dp),
+        modifier = modifier.onFocusChanged { focused = it.isFocused }.height(44.dp),
         shape = ClickableSurfaceDefaults.shape(CircleShape),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.07f),
         colors = ClickableSurfaceDefaults.colors(
@@ -139,6 +165,7 @@ private class Section(val key: String, val content: @Composable () -> Unit)
 private sealed interface MalDialog {
     data object Edit : MalDialog
     data class Qr(val title: String, val url: String, val text: String) : MalDialog
+    data class Video(val trailer: Trailer) : MalDialog
     data class Reading(val title: String, val text: String) : MalDialog
 }
 
@@ -159,8 +186,8 @@ fun MalScreen(screen: Screen.MalPage) {
     }
     LaunchedEffect(attempt) { if (people == null) people = MalPages.loadPeople(screen.malId) }
 
-    Box(Modifier.fillMaxSize().background(Palette.background)) {
-        Backdrop(screen.background, Modifier.fillMaxSize(), dim = 0.82f)
+    Box(Modifier.fillMaxSize()) {
+        MalArt(screen.background)
         val current = page
         if (current != null) {
             Page(current, people, screen.background, onEntry = { page = page?.copy(entry = it) })
@@ -188,13 +215,14 @@ private fun Failed(message: String, onRetry: () -> Unit) {
     focus.Restore(ready = shown)
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Page(page: MalPage, people: People?, background: String?, onEntry: (MalListEntry) -> Unit) {
     val nav = navigator()
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val memory = rememberFocusMemory()
-    val list = rememberLazyListState()
+    // Prepares the next sections while the screen stands still, and keeps the last ones.
+    val list = rememberLazyListState(remember { LazyLayoutCacheWindow(1f, 1f) })
     var dialog by remember { mutableStateOf<MalDialog?>(null) }
 
     fun open(link: MalLink, backdrop: String?) = nav.push(Screen.MalPage(link.malId, backdrop ?: link.picture))
@@ -204,9 +232,17 @@ private fun Page(page: MalPage, people: People?, background: String?, onEntry: (
             Head(
                 page, memory,
                 onEdit = { dialog = MalDialog.Edit },
-                onTrailer = { openExternal(context, page.videos.first().url) },
+                onTrailer = { dialog = MalDialog.Video(Trailer(page.videos.map { it.url })) },
                 onPhone = { dialog = MalDialog.Qr("Open on your phone", page.url, "Scan this with your phone to open the page on MyAnimeList.") },
-                onSynopsis = { dialog = MalDialog.Reading("Synopsis", page.synopsis.orEmpty()) },
+                onButtons = {
+                    // With the whole synopsis open, the buttons may be below the screen.
+                    scope.launch {
+                        val layout = list.layoutInfo
+                        val head = layout.visibleItemsInfo.firstOrNull { it.index == 0 } ?: return@launch
+                        list.animateScrollToItem(0, (head.size + layout.afterContentPadding - layout.viewportEndOffset).coerceAtLeast(0))
+                    }
+                },
+                onSynopsis = { scope.launch { list.animateScrollToItem(0) } },
             )
         })
         if (people != null && people.characters.isNotEmpty()) add(Section("characters") {
@@ -219,7 +255,7 @@ private fun Page(page: MalPage, people: People?, background: String?, onEntry: (
             }
         })
         if (page.videos.isNotEmpty()) add(Section("videos") {
-            CardRow("Videos", null, page.videos, memory, "video", { 190.dp }, onClick = { openExternal(context, it.url) }) {
+            CardRow("Videos", null, page.videos, memory, "video", { 190.dp }, onClick = { dialog = MalDialog.Video(Trailer(it.url)) }) {
                 Captioned(it.thumbnail, 16f / 9f, it.title, null)
             }
         })
@@ -249,7 +285,7 @@ private fun Page(page: MalPage, people: People?, background: String?, onEntry: (
         CompositionLocalProvider(LocalBringIntoViewSpec provides NoScroll) {
             LazyColumn(Modifier.weight(1f), list, contentPadding = PaddingValues(top = 32.dp, bottom = 36.dp), verticalArrangement = Arrangement.spacedBy(26.dp)) {
                 itemsIndexed(sections, key = { _, section -> section.key }) { index, section ->
-                    Box(Modifier.fillMaxWidth().onFocusChanged { if (it.hasFocus) scope.launch { list.animateScrollToItem(index) } }) { section.content() }
+                    Box(Modifier.fillMaxWidth().onFocusChanged { if (it.hasFocus && index > 0) scope.launch { list.animateScrollToItem(index) } }) { section.content() }
                 }
             }
         }
@@ -259,6 +295,7 @@ private fun Page(page: MalPage, people: People?, background: String?, onEntry: (
     when (val open = dialog) {
         MalDialog.Edit -> EditDialog(page, onSaved = { onEntry(it); dialog = null }, onDismiss = { dialog = null })
         is MalDialog.Qr -> QrDialog(open.title, open.url, open.text) { dialog = null }
+        is MalDialog.Video -> TrailerPlayer(open.trailer) { dialog = null }
         is MalDialog.Reading -> ReadingDialog(open.title, open.text) { dialog = null }
         null -> {}
     }
@@ -313,7 +350,9 @@ private fun Side(page: MalPage, memory: FocusMemory) {
 }
 
 @Composable
-private fun Head(page: MalPage, memory: FocusMemory, onEdit: () -> Unit, onTrailer: () -> Unit, onPhone: () -> Unit, onSynopsis: () -> Unit) {
+private fun Head(page: MalPage, memory: FocusMemory, onEdit: () -> Unit, onTrailer: () -> Unit, onPhone: () -> Unit, onButtons: () -> Unit, onSynopsis: () -> Unit) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val firstButton = remember { FocusRequester() }
     Column(Modifier.padding(start = START, end = END)) {
         Text(page.title, style = Type.heroTitle.copy(fontSize = 27.sp, lineHeight = 32.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (page.english != null) Text(page.english, style = Type.body.copy(color = Palette.textDim, fontSize = 14.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -336,19 +375,19 @@ private fun Head(page: MalPage, memory: FocusMemory, onEdit: () -> Unit, onTrail
         }
         if (page.synopsis != null) {
             Surface(
-                onClick = onSynopsis,
+                onClick = { expanded = !expanded },
                 // Its text lines up with the rest; only the focus reaches outside.
-                modifier = Modifier.padding(top = 6.dp).focusMemory(memory, "synopsis", false),
+                modifier = Modifier.padding(top = 6.dp).onFocusChanged { if (it.isFocused) onSynopsis() }.focusProperties { down = firstButton }.focusMemory(memory, "synopsis", false),
                 shape = ClickableSurfaceDefaults.shape(PanelShape),
                 scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
                 colors = ClickableSurfaceDefaults.colors(Color.Transparent, Palette.text, Color(0x2EFFFFFF), Palette.text),
             ) {
-                Text(page.synopsis, style = Type.body, maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(vertical = 5.dp))
+                Text(page.synopsis, style = Type.body, maxLines = if (expanded) Int.MAX_VALUE else 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(vertical = 5.dp).animateContentSize())
             }
         }
-        Row(Modifier.padding(top = 8.dp), Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.padding(top = 8.dp).onFocusChanged { if (it.hasFocus) onButtons() }, Arrangement.spacedBy(8.dp)) {
             val listed = page.entry != null
-            ChipButton(if (listed) "Edit my list" else "Add to my list", onEdit, Modifier.focusMemory(memory, "edit", true), if (listed) Icons.Outlined.Edit else Icons.Filled.Add)
+            ChipButton(if (listed) "Edit my list" else "Add to my list", onEdit, Modifier.focusRequester(firstButton).focusMemory(memory, "edit", true), if (listed) Icons.Outlined.Edit else Icons.Filled.Add)
             if (page.videos.isNotEmpty()) ChipButton("Trailer", onTrailer, Modifier.focusMemory(memory, "trailer", false), Icons.Filled.PlayArrow)
             ChipButton("Open on phone (QR code)", onPhone, Modifier.focusMemory(memory, "phone", false))
         }
@@ -376,13 +415,14 @@ private fun SectionTitle(title: String, note: String? = null) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun <T> CardRow(title: String, note: String?, items: List<T>, memory: FocusMemory, key: String, width: (T) -> Dp, onClick: (T) -> Unit, card: @Composable ColumnScope.(T) -> Unit) {
     val edge = with(LocalDensity.current) { START.toPx() }
     Column {
         Box(Modifier.padding(start = START)) { SectionTitle(title, note) }
         CompositionLocalProvider(LocalBringIntoViewSpec provides remember(edge) { StartAlignedBringIntoView(edge) }) {
-            LazyRow(contentPadding = PaddingValues(start = START, end = END), horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+            LazyRow(state = rememberLazyListState(prefetchStrategy = remember { LazyListPrefetchStrategy(8) }), contentPadding = PaddingValues(start = START, end = END), horizontalArrangement = Arrangement.spacedBy(11.dp)) {
                 itemsIndexed(items) { index, item ->
                     MalCard(onClick = { onClick(item) }, modifier = Modifier.width(width(item)).focusMemory(memory, "$key:$index", false), scale = 1.05f) {
                         Column { card(item) }
@@ -393,12 +433,91 @@ private fun <T> CardRow(title: String, note: String?, items: List<T>, memory: Fo
     }
 }
 
+/**
+ * Crops a card's picture and draws its round corners, and the shade behind a name, into it once. Clipping and blending
+ * them for dozens of cards on every frame is slow on the TV.
+ */
+private class CardArt(private val name: String, private val width: Int, private val height: Int, private val shade: Boolean) : coil3.transform.Transformation() {
+    override val cacheKey = "card-$name-1"
+
+    override suspend fun transform(input: Bitmap, size: coil3.size.Size): Bitmap {
+        val output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(output)
+        val scale = maxOf(width.toFloat() / input.width, height.toFloat() / input.height)
+        val picture = BitmapShader(input, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+        // Faces are in the upper part of a portrait.
+        val top = if (shade) 0f else (height - input.height * scale) / 2
+        picture.setLocalMatrix(Matrix().apply { setScale(scale, scale); postTranslate((width - input.width * scale) / 2, top) })
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        val corner = 20f
+        fun draw(shader: Shader) = canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), corner, corner, paint.apply { this.shader = shader })
+        draw(picture)
+        if (shade) draw(LinearGradient(0f, height * 0.72f, 0f, height.toFloat(), 0, 0xE6000000.toInt(), Shader.TileMode.CLAMP))
+        return output
+    }
+}
+
+// Twice the size in dp: the TV's interface is 1920 pixels wide.
+private val PersonArt = CardArt("person", 172, 228, shade = true)
+private val VideoArt = CardArt("video", 380, 214, shade = false)
+private val AnimeArt = CardArt("anime", 208, 297, shade = false)
+
+@Composable
+private fun CardPicture(url: String?, art: CardArt, modifier: Modifier) {
+    val context = LocalContext.current
+    var loaded by remember(url) { mutableStateOf(false) }
+    AsyncImage(
+        model = remember(url) { ImageRequest.Builder(context).data(url).transformations(art).crossfade(150).build() },
+        contentDescription = null,
+        onSuccess = { loaded = true },
+        modifier = if (loaded) modifier else modifier.background(Palette.surface, PanelShape),
+    )
+}
+
+/** The page's backdrop, darkened once instead of on every frame, and opaque so that nothing is blended below it. */
+private object PageArt : coil3.transform.Transformation() {
+    private const val WIDTH = 960
+    private const val HEIGHT = 540
+    override val cacheKey = "mal-page-1"
+
+    override suspend fun transform(input: Bitmap, size: coil3.size.Size): Bitmap {
+        val output = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(output)
+        val solid = Palette.background.toArgb()
+        canvas.drawColor(solid)
+        val scale = maxOf(WIDTH.toFloat() / input.width, HEIGHT.toFloat() / input.height)
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
+        // What is left of the picture under the darkness.
+        paint.alpha = 46
+        canvas.drawBitmap(input, Matrix().apply { setScale(scale, scale); postTranslate((WIDTH - input.width * scale) / 2, (HEIGHT - input.height * scale) * 0.3f) }, paint)
+        paint.alpha = 255
+        val clear = Palette.background.copy(alpha = 0f).toArgb()
+        paint.shader = LinearGradient(0f, 0f, WIDTH * 0.7f, 0f, solid, clear, Shader.TileMode.CLAMP)
+        canvas.drawRect(0f, 0f, WIDTH.toFloat(), HEIGHT.toFloat(), paint)
+        paint.shader = LinearGradient(0f, HEIGHT * 0.5f, 0f, HEIGHT.toFloat(), clear, solid, Shader.TileMode.CLAMP)
+        canvas.drawRect(0f, 0f, WIDTH.toFloat(), HEIGHT.toFloat(), paint)
+        output.setHasAlpha(false)
+        return output
+    }
+}
+
+@Composable
+private fun MalArt(url: String?) {
+    val context = LocalContext.current
+    AsyncImage(
+        model = remember(url) { ImageRequest.Builder(context).data(url).transformations(PageArt).crossfade(200).build() },
+        contentDescription = null,
+        contentScale = ContentScale.FillBounds,
+        modifier = Modifier.fillMaxSize(),
+    )
+}
+
 /** Someone's picture with the name on it. */
 @Composable
 private fun Portrait(person: Person, role: String?) {
-    Box(Modifier.fillMaxWidth().aspectRatio(0.755f).clip(PanelShape)) {
-        PosterImage(person.picture, Modifier.fillMaxSize(), alignment = Alignment.TopCenter)
-        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6000000)))).padding(start = 5.dp, end = 5.dp, top = 14.dp, bottom = 4.dp)) {
+    Box(Modifier.fillMaxWidth().aspectRatio(0.755f)) {
+        CardPicture(person.picture, PersonArt, Modifier.fillMaxSize())
+        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 5.dp, end = 5.dp, top = 14.dp, bottom = 4.dp)) {
             Text(person.name, style = Type.small.copy(color = Color.White, fontSize = 10.sp, lineHeight = 12.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (role != null) Text(role, style = Type.small.copy(fontSize = 9.sp, lineHeight = 11.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
@@ -408,7 +527,7 @@ private fun Portrait(person: Person, role: String?) {
 /** A picture with its title below. */
 @Composable
 private fun ColumnScope.Captioned(picture: String?, ratio: Float, title: String, note: String?) {
-    PosterImage(picture, Modifier.fillMaxWidth().aspectRatio(ratio).clip(PanelShape))
+    CardPicture(picture, if (ratio > 1) VideoArt else AnimeArt, Modifier.fillMaxWidth().aspectRatio(ratio))
     Column(Modifier.padding(horizontal = 5.dp, vertical = 5.dp)) {
         if (note != null) Text(note, style = Type.small.copy(color = Palette.accentSoft, fontSize = 10.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(title, style = Type.small.copy(color = Palette.text, lineHeight = 14.sp), maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis)

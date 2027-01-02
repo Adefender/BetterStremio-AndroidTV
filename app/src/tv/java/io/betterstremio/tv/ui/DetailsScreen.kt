@@ -117,6 +117,8 @@ fun DetailsScreen(screen: Screen.Details) {
     var focusedVideo by remember(meta.id) { mutableStateOf(startVideo) }
     val selectedVideo = videos.firstOrNull { it.id == streamsFor }
 
+    var playing by remember { mutableStateOf<Trailer?>(null) }
+
     // Back from the MAL page, the focus goes to its button instead of the episodes or streams.
     var openedMal by rememberSaveable { mutableStateOf(false) }
     var focusMal by remember { mutableStateOf(openedMal) }
@@ -209,13 +211,14 @@ fun DetailsScreen(screen: Screen.Details) {
             val malEpisode = (selectedVideo ?: focusedVideo?.takeIf { it.seriesInfo?.season?.toInt() == season })?.seriesInfo?.episode?.toInt()
             val mal = rememberMalTarget(meta.id, isSeries, season, malEpisode)
             ActionsRow(meta, mal, malFocus, onMal = { openedMal = true; nav.push(Screen.MalPage(it, meta.background ?: metahubBackground(meta.id))) }, onTrailer = {
-                val trailer = meta.trailerStreams.firstOrNull()?.youTube?.ytId
-                if (trailer != null) openExternal(context, "https://www.youtube.com/watch?v=$trailer")
+                val trailers = meta.trailerStreams.mapNotNull { it.youTube?.ytId }.map { "https://www.youtube.com/watch?v=$it" }
+                if (trailers.isNotEmpty()) playing = Trailer(trailers)
                 else Toast.makeText(context, "No trailer", Toast.LENGTH_SHORT).show()
             })
             Spacer(Modifier.height(28.dp))
         }
     }
+    playing?.let { TrailerPlayer(it) { playing = null } }
 }
 
 // Sizes of Stremio's TV app, for reading from the sofa.
