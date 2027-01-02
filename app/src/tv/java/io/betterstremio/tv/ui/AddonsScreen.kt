@@ -195,7 +195,7 @@ private fun PhoneDialog(onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun QrDialog(title: String, content: String, text: String, onDismiss: () -> Unit) {
+fun QrDialog(title: String, content: String, text: String, onDismiss: () -> Unit) {
     val code = remember(content) { qrCode(content) }
     val focus = remember { FocusRequester() }
     DialogCard(title, onDismiss) {

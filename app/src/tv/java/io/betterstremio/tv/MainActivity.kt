@@ -218,6 +218,7 @@ class MainActivity : ComponentActivity() {
                 is Screen.Main -> MainScreen(screen.tab)
                 is Screen.Details -> RailScaffold(null) { DetailsScreen(screen) }
                 is Screen.Play -> PlayerScreen(screen)
+                is Screen.MalPage -> io.betterstremio.tv.ui.MalScreen(screen)
                 Screen.SubtitleStyle -> io.betterstremio.tv.ui.SubtitleStyleScreen()
                 Screen.CustomizeHome -> io.betterstremio.tv.ui.CustomizeHomeScreen()
             }

@@ -54,6 +54,14 @@ class MalProgressTest {
         assertNull(MalList(parts.take(1)).ofEpisode("tt1", 1, 13))
     }
 
+    @Test fun seasonShowsThePartBeingWatched() {
+        val parts = listOf(entry(2, "Part 2", 1, offset = 12), entry(1, "Part 1", 1))
+        assertEquals(1, MalList(parts.map { it.copy(watching = false) }).ofSeason("tt1", 1)?.malId)
+        assertEquals(2, MalList(parts.map { it.copy(watching = it.malId == 2) }).ofSeason("tt1", 1)?.malId)
+        assertNull(MalList(parts).ofSeason("tt1", 2))
+        assertNull(MalList(parts).ofSeason("tt1", 0))
+    }
+
     @Test fun readsTheAddonsAnswer() {
         val answer = """{"pending":0,"entries":[
             {"malId":21,"imdbId":"tt0388629","title":"One Piece","season":"all","offset":0,"watched":1100,"total":null,"status":"watching","updatedAt":"2026-12-30T10:00:00+00:00"},

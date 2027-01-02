@@ -47,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
@@ -112,9 +113,18 @@ fun DetailsScreen(screen: Screen.Details) {
     val startVideo = remember(meta, screen.videoId) {
         videos.firstOrNull { it.id == screen.videoId } ?: videos.firstOrNull { it.currentVideo } ?: videos.firstOrNull { (it.seriesInfo?.season ?: 0L) > 0L }
     }
-    var season by remember(meta.id) { mutableIntStateOf(startVideo?.seriesInfo?.season?.toInt() ?: seasons.firstOrNull() ?: 1) }
+    var season by rememberSaveable(meta.id) { mutableIntStateOf(startVideo?.seriesInfo?.season?.toInt() ?: seasons.firstOrNull() ?: 1) }
     var focusedVideo by remember(meta.id) { mutableStateOf(startVideo) }
     val selectedVideo = videos.firstOrNull { it.id == streamsFor }
+
+    // Back from the MAL page, the focus goes to its button instead of the episodes or streams.
+    var openedMal by rememberSaveable { mutableStateOf(false) }
+    var focusMal by remember { mutableStateOf(openedMal) }
+    val streamsAtReturn = remember { streamsFor }
+    val autoFocus = !focusMal || streamsFor != streamsAtReturn
+    val malFocus = remember { FocusMemory(null) }
+    LaunchedEffect(Unit) { openedMal = false }
+    malFocus.Restore(ready = focusMal) { focusMal = false }
 
     val playStream: (Stream, LoadableStreams) -> Unit = { stream, source ->
         val videoId = streamsFor ?: meta.behaviorHints?.defaultVideoId ?: meta.id
@@ -178,7 +188,7 @@ fun DetailsScreen(screen: Screen.Details) {
 
             Spacer(Modifier.weight(1f))
             if (showStreams) {
-                StreamsSection(loaded.streams, onPlay = playStream)
+                StreamsSection(loaded.streams, autoFocus = autoFocus, onPlay = playStream)
             } else {
                 EpisodesSection(
                     seasons = seasons,
@@ -186,6 +196,7 @@ fun DetailsScreen(screen: Screen.Details) {
                     onSeason = { season = it },
                     videos = videos.filter { (it.seriesInfo?.season?.toInt() ?: 0) == season },
                     initial = videos.firstOrNull { it.id == lastOpened } ?: startVideo,
+                    autoFocus = autoFocus,
                     onFocused = { focusedVideo = it },
                     onOpen = { video ->
                         streamsFor = video.id
@@ -195,7 +206,9 @@ fun DetailsScreen(screen: Screen.Details) {
                 )
             }
             Spacer(Modifier.height(20.dp))
-            ActionsRow(meta, onTrailer = {
+            val malEpisode = (selectedVideo ?: focusedVideo?.takeIf { it.seriesInfo?.season?.toInt() == season })?.seriesInfo?.episode?.toInt()
+            val mal = rememberMalTarget(meta.id, isSeries, season, malEpisode)
+            ActionsRow(meta, mal, malFocus, onMal = { openedMal = true; nav.push(Screen.MalPage(it, meta.background ?: metahubBackground(meta.id))) }, onTrailer = {
                 val trailer = meta.trailerStreams.firstOrNull()?.youTube?.ytId
                 if (trailer != null) openExternal(context, "https://www.youtube.com/watch?v=$trailer")
                 else Toast.makeText(context, "No trailer", Toast.LENGTH_SHORT).show()
@@ -253,6 +266,7 @@ private fun EpisodesSection(
     onSeason: (Int) -> Unit,
     videos: List<Video>,
     initial: Video?,
+    autoFocus: Boolean,
     onFocused: (Video) -> Unit,
     onOpen: (Video) -> Unit,
 ) {
@@ -283,7 +297,7 @@ private fun EpisodesSection(
             }
         }
     }
-    LaunchedEffect(Unit) { runCatching { firstFocus.requestFocus() } }
+    LaunchedEffect(autoFocus) { if (autoFocus) runCatching { firstFocus.requestFocus() } }
 }
 
 @Composable
@@ -341,7 +355,7 @@ private fun EpisodeCard(video: Video, onClick: () -> Unit, onFocused: () -> Unit
 }
 
 @Composable
-private fun StreamsSection(sources: List<LoadableStreams>, onPlay: (Stream, LoadableStreams) -> Unit) {
+private fun StreamsSection(sources: List<LoadableStreams>, autoFocus: Boolean, onPlay: (Stream, LoadableStreams) -> Unit) {
     var selectedSource by remember(sources.map { it.request?.base }) { mutableIntStateOf(-1) }
     val ready = sources.filter { it.ready != null && it.ready!!.streams.isNotEmpty() }
     val loading = sources.any { it.loading != null }
@@ -376,7 +390,7 @@ private fun StreamsSection(sources: List<LoadableStreams>, onPlay: (Stream, Load
             }
         }
     }
-    LaunchedEffect(entries.isNotEmpty()) { runCatching { firstFocus.requestFocus() } }
+    LaunchedEffect(entries.isNotEmpty(), autoFocus) { if (autoFocus) runCatching { firstFocus.requestFocus() } }
 }
 
 @Composable
@@ -424,7 +438,7 @@ private fun StreamCard(stream: Stream, onClick: () -> Unit, modifier: Modifier =
 }
 
 @Composable
-private fun ActionsRow(meta: MetaItem, onTrailer: () -> Unit) {
+private fun ActionsRow(meta: MetaItem, mal: MalTarget?, malFocus: FocusMemory, onMal: (Int) -> Unit, onTrailer: () -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         if (meta.trailerStreams.isNotEmpty()) RoundIconButton(Icons.Outlined.Movie, onTrailer)
         RoundIconButton(
@@ -439,6 +453,7 @@ private fun ActionsRow(meta: MetaItem, onTrailer: () -> Unit) {
             onClick = { Actions.markMetaWatched(!meta.watched) },
             active = meta.watched,
         )
+        if (mal != null) MalButton(mal, onClick = { onMal(mal.malId) }, Modifier.focusMemory(malFocus, "mal", true).focusProperties { right = FocusRequester.Cancel })
     }
 }
 

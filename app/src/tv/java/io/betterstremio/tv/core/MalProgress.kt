@@ -3,8 +3,11 @@ package io.betterstremio.tv.core
 import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
@@ -53,6 +56,15 @@ class MalList(entries: List<MalEntry>) {
 
         // Otherwise the season being watched, then the newest. Spin-offs come last.
         return shows.maxWith(compareBy({ it.watching }, { it.season != null || it.allSeasons }, { it.updatedAt }))
+    }
+
+    /** The entry of a season; of the part being watched when MAL splits it. */
+    fun ofSeason(id: String, season: Int?): MalEntry? {
+        val shows = byId[id] ?: return null
+        if (id.startsWith("mal:")) return shows.first()
+        if (season == null || season < 1) return null
+        val parts = shows.filter { it.season == season }.sortedBy { it.offset }
+        return parts.firstOrNull { it.watching } ?: parts.firstOrNull() ?: shows.firstOrNull { it.allSeasons }
     }
 
     /** The entry that holds this very episode, or null when that isn't certain. */
@@ -107,7 +119,10 @@ object MalProgress {
 
     /** The whole list, loaded once and shared by every screen. */
     val list: StateFlow<MalList> = _list
-    private var source: String? = null
+    private val _source = MutableStateFlow<String?>(null)
+
+    /** The address of the MAL add-on, or null without one. */
+    val source: StateFlow<String?> = _source
 
     /** The address of the installed MAL add-on, without the manifest. */
     fun sourceOf(profile: JSONObject): String? {
@@ -122,9 +137,16 @@ object MalProgress {
         runCatching { sourceOf(JSONObject(File(File(context.filesDir, "core-storage"), "profile").readText())) }.getOrNull()
     }
 
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    /** After an edit, also when its page is closed meanwhile. */
+    fun refresh() {
+        scope.launch { load(source.value) }
+    }
+
     suspend fun load(from: String?) {
-        if (from != source) {
-            source = from
+        if (from != _source.value) {
+            _source.value = from
             _list.value = MalList(emptyList())
         }
         if (from == null) return
